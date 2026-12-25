@@ -54,4 +54,4 @@ Then open `GET /health`. It returns `{"status":"ok","service":"agentic-fund"}`.
 
 Market-data tests run offline with the mock provider. Live Alpaca Basic + Finnhub fetches need the keys in [`.env.example`](.env.example). Copy that file to `.env` for local use; never commit secrets. Agents still never hold broker keys or call execution APIs.
 
-Live trading is disabled by default. V1 uses Alpaca Paper (or a mock adapter). Do not configure live broker keys.
+Paper execution goes through `src/execution/BrokerAdapter`. If both Alpaca keys are empty, local runs use the mock paper adapter. Live trading is disabled by default. V1 uses Alpaca Paper or the mock adapter. Do not configure live broker keys.
