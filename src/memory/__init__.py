@@ -12,6 +12,7 @@ from src.memory.performance import (
 )
 from src.memory.snapshot import build_risk_snapshot
 from src.memory.store import SqliteStore
+from src.memory.workspace_snapshot import build_workspace_snapshot
 
 __all__ = [
     "FundNotFoundError",
@@ -22,6 +23,7 @@ __all__ = [
     "StoreError",
     "ValuationPoint",
     "build_risk_snapshot",
+    "build_workspace_snapshot",
     "cash_balance",
     "cash_delta",
     "derive_positions",

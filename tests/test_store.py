@@ -3,18 +3,24 @@ from uuid import uuid4
 
 import pytest
 from src.firm.risk_engine import evaluate_trade
+from src.firm.workspace_risk import evaluate_trade_workspace
+from src.firm.workspace_snapshot import AccountSnapshot
 from src.memory.errors import FundNotFoundError, LedgerError, ScopeError
 from src.memory.snapshot import build_risk_snapshot
 from src.memory.store import SqliteStore
+from src.memory.workspace_snapshot import build_workspace_snapshot
 from src.schemas import (
     LedgerEvent,
     LedgerEventType,
+    LifecycleAction,
     PMAction,
     PMFeedback,
     RiskDecision,
     ThesisJournal,
+    TicketStatus,
     TradeSide,
 )
+from tests.test_risk_engine import _lifecycle
 from tests.test_schemas import _desk, _fund, _memo, _trade
 
 
@@ -213,3 +219,77 @@ def test_build_risk_snapshot_feeds_risk_engine(tmp_path) -> None:
     assert snapshot.cash == Decimal("100000")
     assert snapshot.nav == Decimal("100000")
     assert result.decision == RiskDecision.APPROVE
+
+
+def test_list_lifecycle_tickets_and_build_workspace_snapshot(tmp_path) -> None:
+    store = _store(tmp_path)
+    fund_a = _fund(name="Fund A")
+    fund_b = _fund(name="Fund B")
+    desk_a = _desk(fund_a.fund_id)
+    desk_b = _desk(fund_b.fund_id)
+    memo_a = _memo(fund_a.fund_id, desk_a.agent_id)
+    memo_b = _memo(fund_b.fund_id, desk_b.agent_id)
+    buy = _trade(fund_a.fund_id, desk_a.agent_id, memo_a.memo_id)
+    sell = _trade(
+        fund_b.fund_id,
+        desk_b.agent_id,
+        memo_b.memo_id,
+        side=TradeSide.SELL,
+        status=TicketStatus.PENDING_PM,
+    )
+    lifecycle = _lifecycle(fund_b, desk_b, action=LifecycleAction.HOLD)
+    store.create_fund(fund_a, Decimal("100000"))
+    store.create_fund(fund_b, Decimal("100000"))
+    store.save_agent(desk_a)
+    store.save_agent(desk_b)
+    store.save_trade_ticket(buy)
+    store.save_trade_ticket(sell)
+    store.save_lifecycle_ticket(lifecycle)
+
+    account = AccountSnapshot(
+        owner_id=fund_a.owner_id,
+        account_id="paper-account",
+        cash=Decimal("200000"),
+        buying_power=Decimal("200000"),
+        open_orders=[],
+    )
+    workspace = build_workspace_snapshot(
+        store,
+        owner_id=fund_a.owner_id,
+        account=account,
+        marks={"AAPL": Decimal("190")},
+    )
+    snapshot = build_risk_snapshot(
+        store,
+        fund_id=fund_a.fund_id,
+        owner_id=fund_a.owner_id,
+        agent_id=desk_a.agent_id,
+        marks={},
+        daily_pnl_pct=Decimal("0"),
+    )
+
+    assert store.list_lifecycle_tickets(fund_b.fund_id, fund_b.owner_id) == [lifecycle]
+    assert {ticket.ticket_id for ticket in workspace.trade_tickets} == {
+        buy.ticket_id,
+        sell.ticket_id,
+    }
+    assert workspace.lifecycle_tickets == [lifecycle]
+    result = evaluate_trade_workspace(buy, snapshot, workspace)
+    assert result.decision == RiskDecision.VETO
+    assert "opposite-side" in result.explanation
+
+
+def test_build_workspace_snapshot_rejects_account_owner_mismatch(tmp_path) -> None:
+    store = _store(tmp_path)
+    fund = _fund()
+    store.create_fund(fund, Decimal("100000"))
+    account = AccountSnapshot(
+        owner_id="other-owner",
+        account_id="paper-account",
+        cash=Decimal("100000"),
+        buying_power=Decimal("100000"),
+        open_orders=[],
+    )
+
+    with pytest.raises(ScopeError, match="owner_id"):
+        build_workspace_snapshot(store, owner_id=fund.owner_id, account=account)
