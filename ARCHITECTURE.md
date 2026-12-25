@@ -34,7 +34,7 @@ An agent's **Role** is where it sits in the pipeline. Its **Specialty** is what 
 
 ### Roles (`AgentRole`)
 
-1. **`research_analyst`** — Pulls tool-grounded data (market bars, technicals, news, filings, macro) and emits a structured `ResearchMemo`. The memo must include Bull and Bear analysis plus invalidation criteria.
+1. **`research_analyst`** — Pulls tool-grounded data (market bars, technicals, news, filings, macro) and emits a structured `ResearchMemo`. The memo must include Bull and Bear analysis plus invalidation criteria. This role also owns high-level market-state research: tape, sector/industry tilts, and watchlist notes.
 2. **`portfolio_manager`** — Synthesizes `ResearchMemo`s, current fund holdings, and `target_return_pct` to propose sizing, entries, and lifecycle actions (`TradeTicket` / `LifecycleTicket`).
 3. **`risk_officer`** — Evaluates proposals against deterministic limits plus correlation/tail-risk concentration. Emits `RiskCheckResult`: `Approve` / `Veto` / `Resize`, with a plain-English explanation.
 
@@ -88,9 +88,9 @@ The schema allows `tactical` \| `swing` \| `core`, and tickets already carry sid
 
 ## 2.3 Market Outlook
 
-Agents should retain a high-level **market state** and communicate it to the PM. This is memory and briefing, not a trade ticket.
+High-level **market state** belongs to the `research_analyst`. It is research output and retained memory, not a separate service and not a trade ticket. Implementation waits for desk work (`S2-02`); it does not block `S1-04`.
 
-A retained `MarketOutlook` should cover:
+When the research agent is built, a retained `MarketOutlook` should cover:
 - overall tape: constructive, mixed, or defensive
 - areas of interest vs areas to de-emphasize
 - industries showing relative strength or growth
@@ -99,9 +99,9 @@ A retained `MarketOutlook` should cover:
 
 Current V1 data can ground the tape and sector/industry view with liquid proxies such as `SPY`, `QQQ`, `IWM`, `XLK`, `XLF`, `XLE`, `XLV`, and `XLI`. Finnhub news and earnings dates can add catalyst color for watchlist names.
 
-Valuation claims such as “this company is undervalued” require fundamentals. Agents must not invent ratios from training memory. Until a fundamentals source is wired, outlooks should stay with price, relative strength, news, and earnings dates.
+Valuation claims such as “this company is undervalued” require fundamentals. The research agent must not invent ratios from training memory. Until a fundamentals source is wired, outlooks should stay with price, relative strength, news, and earnings dates.
 
-Deferred for now: blotter treatment of `HOLD` updates, rotation-package approval, and whether quiet-day pre-open/post-close briefs always appear.
+Deferred for now: blotter treatment of `HOLD` updates, rotation-package approval, quiet-day pre-open/post-close briefs, and a standalone market-outlook subsystem outside the research agent.
 
 ## 2.4 Fundamentals Sources
 
@@ -112,7 +112,7 @@ Viable fundamentals paths:
 - **Finnhub free:** Company Profile 2 (`/stock/profile2`) for industry. Basic Financials (`/stock/metric`) documents P/E, margins, and related ratios and is not marked premium on the API docs; confirm with a live free key before relying on it. Full standardized financial statements are paid.
 - **Alpha Vantage free:** income statement, balance sheet, cash flow, and earnings history, but only about 25 requests/day. Company Overview ratios are premium. Too tight for a multi-name desk cycle.
 
-Recommended later path: keep Alpaca + Finnhub for prices/news/earnings dates; add SEC EDGAR for statement-level fundamentals; add Finnhub basic metrics only after a live-key check.
+Recommended later path: keep Alpaca + Finnhub for prices/news/earnings dates; let the `research_analyst` call any later fundamentals adapter; add SEC EDGAR for statement-level fundamentals; add Finnhub basic metrics only after a live-key check.
 
 ## 3. Decision Pipeline & Ticket Loops
 
