@@ -1,7 +1,7 @@
 # Project Status — `agentic-fund`
 
-**Phase:** V1 Foundation — Schema contracts
-**Current Ticket:** `S1-01` (deterministic RiskEngine)
+**Phase:** V1 Foundation — Risk Engine & Storage Core
+**Current Ticket:** `S1-02` (SQLite repository and ledger-derived cash/TWR)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
@@ -12,7 +12,7 @@
 - [x] **S0-02:** Core Pydantic v2 schemas in `src/schemas/`: `FundConfig`, `AutonomyTier`, `PMMode`, `AgentDeskConfig`, `AgentRole`, `ResearchMemo`, `TradeTicket`, `LifecycleTicket`, `RiskCheckResult`, `LedgerEvent`, `Position`, `ThesisJournal`, `PMFeedback` + validation tests.
 
 ### Sprint 1: Risk Engine & Storage Core
-- [ ] **S1-01:** Deterministic `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, `autonomy_tier` routing, and pytest coverage.
+- [x] **S1-01:** Deterministic `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, the daily drawdown kill-switch, and pytest coverage.
 - [ ] **S1-02:** SQLite repository (`src/memory/store.py`) with `fund_id`/`owner_id` scoping for funds, agents, tickets, immutable `ledger_events`, positions, `thesis_journal`, and `pm_feedback`, plus ledger-derived cash/TWR calculation helpers.
 
 ### Sprint 2: First Desks, Execution & Autonomy
