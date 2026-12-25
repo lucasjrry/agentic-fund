@@ -43,6 +43,8 @@ Specialty knobs live on `AgentDeskConfig`: product/asset category, strategy styl
 
 V1 ships only two concrete desks: `core_rebalancer` (drift + inverse-vol, `core` horizon, US equities/ETFs) and `equities_swing` (`swing` horizon, US equities). Current market data does not support options, futures, crypto, or FX, and `tactical`/intraday proposals are out of V1 scope. Every ticket must include a `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
 
+Agents should retain a high-level `MarketOutlook` and communicate tape, sector/industry tilts, and watchlist notes to the PM. Do not invent valuation ratios. Do not use Yahoo Finance or `yfinance` as a data source.
+
 ## Autonomy & Human Checkpoints
 
 Each `FundConfig.autonomy_tier` controls execution:

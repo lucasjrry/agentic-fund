@@ -86,6 +86,34 @@ The schema allows `tactical` \| `swing` \| `core`, and tickets already carry sid
 - `core`: also a good match for ETF/equity rebalancing off daily bars and snapshots.
 - `tactical` / intraday: bar timeframes exist, but free IEX snapshots and 15-minute delayed SIP make true tactical trading a poor fit until a later data upgrade.
 
+## 2.3 Market Outlook
+
+Agents should retain a high-level **market state** and communicate it to the PM. This is memory and briefing, not a trade ticket.
+
+A retained `MarketOutlook` should cover:
+- overall tape: constructive, mixed, or defensive
+- areas of interest vs areas to de-emphasize
+- industries showing relative strength or growth
+- a short watchlist
+- as-of time, cited tool outputs, and what changed since the last outlook
+
+Current V1 data can ground the tape and sector/industry view with liquid proxies such as `SPY`, `QQQ`, `IWM`, `XLK`, `XLF`, `XLE`, `XLV`, and `XLI`. Finnhub news and earnings dates can add catalyst color for watchlist names.
+
+Valuation claims such as “this company is undervalued” require fundamentals. Agents must not invent ratios from training memory. Until a fundamentals source is wired, outlooks should stay with price, relative strength, news, and earnings dates.
+
+Deferred for now: blotter treatment of `HOLD` updates, rotation-package approval, and whether quiet-day pre-open/post-close briefs always appear.
+
+## 2.4 Fundamentals Sources
+
+There is no official Yahoo Finance API. Yahoo’s developer site lists Fantasy Sports and Sign In With Yahoo only. Unofficial clients such as `yfinance` scrape Yahoo endpoints, and Yahoo’s terms restrict automated collection. Do not use Yahoo/yfinance as a product data source.
+
+Viable fundamentals paths:
+- **SEC EDGAR companyfacts** (`data.sec.gov`): official, free, no API key. XBRL facts from 10-K/10-Q filings: revenue, earnings, assets, EPS. Requires a declared User-Agent and fair-access rate limits (about 10 requests/second). Best source for as-reported US fundamentals.
+- **Finnhub free:** Company Profile 2 (`/stock/profile2`) for industry. Basic Financials (`/stock/metric`) documents P/E, margins, and related ratios and is not marked premium on the API docs; confirm with a live free key before relying on it. Full standardized financial statements are paid.
+- **Alpha Vantage free:** income statement, balance sheet, cash flow, and earnings history, but only about 25 requests/day. Company Overview ratios are premium. Too tight for a multi-name desk cycle.
+
+Recommended later path: keep Alpaca + Finnhub for prices/news/earnings dates; add SEC EDGAR for statement-level fundamentals; add Finnhub basic metrics only after a live-key check.
+
 ## 3. Decision Pipeline & Ticket Loops
 
 Pipeline order: **Research Analyst → AI PM → Risk Officer / RiskEngine → autonomy checkpoint → execution (when allowed)**.

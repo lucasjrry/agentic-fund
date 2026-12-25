@@ -36,6 +36,7 @@
 - Market data V1 is $0/mo: Alpaca Basic + Finnhub, cached in DuckDB/Parquet with staleness checks.
 - Role (`research_analyst` → `portfolio_manager` → `risk_officer`) is separate from Specialty (product type, strategy style, horizon, risk tier 1–5, sub-book budget %, free-text mandate). V1 ships only `core_rebalancer` and `equities_swing`.
 - Current data supports US-listed equities and ETFs. V1 desks should propose `swing` (`equities_swing`) and `core` (`core_rebalancer`) trades. `tactical`/intraday is a poor fit until a later data upgrade. Details live in `ARCHITECTURE.md` §2.2.
+- Agents should retain and show a high-level `MarketOutlook` (tape, sector/industry tilts, watchlist). Valuation claims need fundamentals. Details live in `ARCHITECTURE.md` §2.3–2.4.
 - Learning is three-layer with no fine-tuning: hard-coded archetype tools/math, user-tuned mandate/sliders, closed-loop `PMFeedback` + `ThesisJournal` memory.
 - Default autonomy is `tier_1_full_approval`. Per-desk `run_policy` is `session_only` or `always_on`.
 - `pm_mode` is presentation-only over identical schemas.
@@ -59,6 +60,8 @@
 5. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`.
 6. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
 7. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks. Do not block S1-04 on that wiring.
+8. After desks exist, add a retained `MarketOutlook` and a high-level user briefing. Do not block S1-04 on that work.
+9. If valuation language is needed, add a fundamentals adapter. Prefer SEC EDGAR companyfacts; do not use Yahoo/yfinance.
 
 ## Open Questions
 - **S1-04 wash/conflict definition:** Does a conflict mean opposite-side orders on the same ticker across funds, same-side stacking that breaches shared buying power, or both? Should pending blotter tickets count, or only approved/open orders?
@@ -69,6 +72,8 @@
 - **Finnhub free window:** Is ~1 month of earnings history enough for `equities_swing`, or should S2-02 restrict earnings lookback to that window?
 - **Vendor retries:** Should S2-02 add retry/backoff for Alpaca 200/min and Finnhub 60/min limits, or keep S1-03 fail-fast behavior?
 - **Live smoke test:** Who will supply local Alpaca paper + Finnhub keys for an optional non-CI smoke test of the live adapters?
+- **Fundamentals source:** Confirm whether Finnhub free Basic Financials (`/stock/metric`) is usable with our key. Prefer SEC EDGAR for as-reported statements either way.
+- **MarketOutlook cadence:** Refresh post-close only, or also pre-open? Keep this open until desk scheduling is designed.
 
 ## Deferred / Future Phases
 
@@ -85,9 +90,16 @@
 - Onboard external users via Alpaca Connect (OAuth 2.0) or embedded Alpaca Broker API.
 - Add a multi-broker aggregator adapter (e.g., SnapTrade/Plaid for Schwab, Fidelity, IBKR, Robinhood) behind `BrokerAdapter`.
 
+### Deferred product choices
+- Whether `HOLD` reviews appear as visible open-trade updates or stay silent logs.
+- Whether rotation ideas are approved as one package or as child tickets.
+- Whether quiet-day pre-open/post-close briefs always appear.
+- Richer review-inbox design beyond trade tickets, lifecycle tickets, and a high-level `MarketOutlook`.
+
 ### Optional Future Feature Ideas
 - Natural-language Strategy Compiler: LLM compiles plain-English rules into inspectable JSON/YAML strategy configs + slider backtests.
 - Gamified Historical Market Replay Arena ("Agent vs. Human") scored on Sharpe/Sortino and drawdown discipline.
+- Yahoo Finance / `yfinance` as a fundamentals or price source. No official API; terms restrict automated collection.
 
 ## Completed Sprints
 
