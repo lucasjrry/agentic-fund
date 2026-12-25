@@ -65,4 +65,4 @@ Orchestration must remain a stateful pause/resume graph (LangGraph or an equival
 - Track Time-Weighted Return (TWR) alongside Total P&L and progress toward `target_return_pct` so mid-stream deposits and withdrawals do not distort return percentages.
 - Reconciliation against Alpaca Portfolio History is a later verification step; do not block V1 slices on it.
 - Sprint tracking lives in `STATUS.md`.
-- Do not write application code until the current `STATUS.md` ticket is in progress. The next coding ticket after spec review is `S0-01`.
+- Do not write application code until the current `STATUS.md` ticket is in progress. The next coding ticket is `S0-02`.

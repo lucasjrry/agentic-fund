@@ -1,14 +1,14 @@
-# Project Status — `multi-desk-trader`
+# Project Status — `agentic-fund`
 
-**Phase:** V1 Foundation — Spec lock, then repo bootstrap
-**Current Ticket:** `S0-01` (blocked on spec review; do not start coding until approved)
+**Phase:** V1 Foundation — Repo bootstrap
+**Current Ticket:** `S0-02` (core Pydantic v2 schemas)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
 ## Sprint Backlog (Vertical Slices)
 
 ### Sprint 0: Skeleton & Contracts
-- [ ] **S0-01:** Initialize `pyproject.toml` via `uv` (`fastapi`, `uvicorn`, `pydantic>=2`, `duckdb`, `pytest`, `ruff`), `src/` and `tests/` layout, `/health` endpoint.
+- [x] **S0-01:** Initialize `pyproject.toml` via `uv` (`fastapi`, `uvicorn`, `pydantic>=2`, `duckdb`, `pytest`, `ruff`), `src/` and `tests/` layout, `/health` endpoint.
 - [ ] **S0-02:** Core Pydantic v2 schemas in `src/schemas/`: `FundConfig`, `AutonomyTier`, `PMMode`, `AgentDeskConfig`, `AgentRole`, `ResearchMemo`, `TradeTicket`, `LifecycleTicket`, `RiskCheckResult`, `LedgerEvent`, `Position`, `ThesisJournal`, `PMFeedback` + validation tests.
 
 ### Sprint 1: Risk Engine & Storage Core
