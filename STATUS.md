@@ -1,44 +1,67 @@
 # Project Status — `agentic-fund`
 
-**Phase:** V1 Foundation — First Desks, Execution & Autonomy
-**Current Ticket:** `S2-01` (BrokerAdapter protocol and mock/Alpaca Paper adapter)
+**Phase:** V1 Foundation — Data, Risk Engine & Ledger Core
+**Current Ticket:** `S1-03` (`MarketDataProvider`, free V1 sources, DuckDB/Parquet cache)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
 ## Sprint Backlog (Vertical Slices)
 
-### Sprint 2: First Desks, Execution & Autonomy
-- [ ] **S2-01:** `BrokerAdapter` protocol (with `account_id` parameter for future multi-user support) + mock/Alpaca Paper adapter (`src/execution/alpaca_adapter.py`) with idempotency keys.
-- [ ] **S2-02:** Base agent interfaces (`src/desks/base.py`) implementing the `Research Analyst` → `AI PM` → `Risk Officer` pipeline with structured Bull/Bear debate, plus first concrete fund desks (`core_rebalancer.py` and `equities_swing.py`).
-- [ ] **S2-03:** Autonomy router & pause/resume checkpointing matching `tier_1_full_approval`, `tier_2_guardrailed_auto`, and `tier_3_full_autonomy`.
+### Sprint 1: Data, Risk Engine & Ledger Core
+- [x] **S1-01:** Deterministic fund-level `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, the daily drawdown kill-switch, and pytest coverage.
+- [x] **S1-02:** SQLite repository (`src/memory/store.py`) with `fund_id`/`owner_id` scoping for funds, agents, tickets, immutable `ledger_events`, derived positions, `thesis_journal`, and `pm_feedback`, plus ledger-derived cash/TWR calculation helpers.
+- [ ] **S1-03:** Swappable `MarketDataProvider` in `src/data/` (`get_bars()`, `get_snapshot()`, `get_news()`). V1 sources: Alpaca Basic (historical OHLCV + IEX snapshots; SIP is 15-min delayed) and Finnhub free (company news + earnings dates). Local DuckDB/Parquet cache with staleness checks so agents share one fetch per cycle.
+- [ ] **S1-04:** Workspace-level risk check across funds sharing one Alpaca Paper account: block conflicting/wash orders on the same ticker and reject tickets that would exceed real buying power. Accept a supplied account snapshot (mock in tests). Pytest coverage on top of the fund-level `RiskEngine`.
 
-### Sprint 3: API & Blotter UI
-- [ ] **S3-01:** FastAPI routes for Create/Manage Fund, Deposit/Withdraw (via `LedgerEvent`), Hire/Configure Agents, Ticket Approval/Rejection/Resize, Ledger/TWR analytics, and Positions/`ThesisJournal`.
-- [ ] **S3-02:** Next.js/Tailwind frontend (`web/`) with views: Fund Selector / Create Fund Wizard, Blotter (Home), Fund Org Chart & Autonomy Settings, Ledger & Performance (TWR vs. Target), Positions & Thesis Journal.
-- [ ] **S3-03:** Wire `pm_mode` (`apprentice` \| `standard` \| `veteran`) toggle across the Blotter and Fund views.
+### Sprint 2: Execution, 2 Starter Agents, Learning & Autonomy
+- [ ] **S2-01:** `BrokerAdapter` protocol (`account_id` for future multi-user support) + mock/Alpaca Paper adapter (`src/execution/alpaca_adapter.py`) with `client_order_id` idempotency and broker-side stop-loss/bracket orders.
+- [ ] **S2-02:** Base `research_analyst` → `portfolio_manager` → `risk_officer` pipeline (`src/desks/base.py`) with structured Bull/Bear debate. V1 desks only: `core_rebalancer` (drift + inverse-vol) and `equities_swing` (tool-grounded news/bars pitches + `HOLD` / `TRIM` / `ADD` / `ADJUST_STOP` / `CLOSE`). Every ticket carries `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
+- [ ] **S2-03:** Closed-loop feedback memory (no fine-tuning): persist `PMFeedback` and closed-trade `ThesisJournal` post-mortems scoped to `fund_id` / `agent_id`; retrieve relevant lessons as context on later runs. Archetype tools stay hard-coded; mandate and sliders stay user-tuned.
+- [ ] **S2-04:** Autonomy router and pause/resume checkpointing for `tier_1_full_approval` (default), `tier_2_guardrailed_auto`, and `tier_3_full_autonomy`, plus per-desk `run_policy` (`session_only` | `always_on`) with scheduled background cycles (pre-market briefing, post-close `LifecycleReview`). Human approval remains a checkpoint before `execute_order`.
 
-## Spec Decisions Locked for V1
-- Top-level container is `FundConfig`.
-- Multiple funds may share one Alpaca Paper account via virtual sub-ledgers.
-- Cash, cost basis, and P&L are derived only from append-only `ledger_events`.
+### Sprint 3: API & Fund OS UI
+- [ ] **S3-01:** FastAPI routes for Create/Manage Fund (including 2–3 starter blueprints), Deposit/Withdraw via `LedgerEvent`, Hire/Configure Agents (`run_policy` and specialty sliders), Ticket Approve/Reject/Resize, Ledger/TWR analytics, Positions/`ThesisJournal`, and workspace risk results.
+- [ ] **S3-02:** Next.js/Tailwind frontend (`web/`) with five views: Fund Selector / Create Fund Wizard (blueprints), Blotter (Global + Per-Fund, urgency-grouped, Decision Trace drawer), Fund Org Chart & Autonomy/`run_policy` Settings, Ledger & Performance (TWR vs. Target), Positions & Thesis Journal. Close Session / Exit modal groups desks into *Stopping on exit* vs *Will keep running in background*; browser `beforeunload` when active `session_only` desks exist.
+- [ ] **S3-03:** Wire `pm_mode` (`apprentice` | `standard` | `veteran`) across Blotter and Fund views over identical schemas.
+
+## Locked V1 Decisions
+- Hierarchy: `Workspace (owner_id)` → `Fund (fund_id: FundConfig)` → `{Agent Org Chart, Immutable Capital Ledger, Positions & ThesisJournal, Decision Pipeline}`. Every table and schema carries `fund_id` and `owner_id`.
+- Multiple V1 funds share one Alpaca Paper account via virtual sub-ledgers. Workspace risk blocks cross-fund wash/conflict orders and shared buying-power breaches.
+- Stack: Python 3.11+, `uv`, `ruff`, `pytest`, FastAPI, uvicorn, Pydantic v2, SQLite (state, ledger, tickets, positions, feedback), DuckDB/Parquet (market bars and analytics), Alpaca Paper API (`alpaca-py`), Next.js/React/TypeScript/Tailwind (`web/`).
+- Agents never hold broker keys or call execution APIs. All orders go through `src/execution/BrokerAdapter` with `account_id`.
+- Every `TradeTicket` and `LifecycleTicket` passes deterministic `RiskEngine` (`src/firm/risk_engine.py`) before the blotter or execution.
+- Never execute LLM-generated code at runtime.
+- Cash, cost basis, P&L, and TWR are derived only from append-only `ledger_events` (`DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`). Never mutate cash or position balances directly.
+- Orders carry `client_order_id` idempotency keys and support broker-side stop-loss/bracket orders.
+- Market data V1 is $0/mo: Alpaca Basic + Finnhub, cached in DuckDB/Parquet with staleness checks.
+- Role (`research_analyst` → `portfolio_manager` → `risk_officer`) is separate from Specialty (product type, strategy style, horizon, risk tier 1–5, sub-book budget %, free-text mandate). V1 ships only `core_rebalancer` and `equities_swing`.
+- Learning is three-layer with no fine-tuning: hard-coded archetype tools/math, user-tuned mandate/sliders, closed-loop `PMFeedback` + `ThesisJournal` memory.
+- Default autonomy is `tier_1_full_approval`. Per-desk `run_policy` is `session_only` or `always_on`.
+- `pm_mode` is presentation-only over identical schemas.
 - FILL events carry `agent_id` and `side`; positions are derived on read, with no positions table.
 - TWR and unrealized P&L use caller-supplied marks.
-- Default autonomy is `tier_1_full_approval`.
-- `pm_mode` is presentation-only over identical schemas.
 
-## Deferred to Later Phases
-- Upgrading `core_rebalancer` from simple inverse-vol/drift checks to Ledoit-Wolf shrinkage, HRP, and CVaR with domestic/global constraints (Phase 3).
-- Adding an Options Hedging Desk (protective puts/collars) once the equity lifecycle loop is stable (Phase 3).
-- Migrating local SQLite feedback store to Dockerized PostgreSQL + `pgvector` if needed (Phase 2+).
-- True multi-user workspaces, per-user broker OAuth, and distinct Alpaca accounts per owner (post-V1; schema already carries `owner_id` / `account_id`).
-- Reconciliation of virtual sub-ledgers against Alpaca Portfolio History (verification step after the ledger loop is stable).
+## Deferred / Future Phases
+
+### Phase 2+ (Infra & Memory)
+- Migrate SQLite state/feedback store to Dockerized PostgreSQL + `pgvector` for semantic feedback retrieval and multi-user concurrency.
+- Reconcile virtual sub-ledgers against Alpaca Portfolio History after the ledger loop is stable.
+
+### Phase 3 (Quant Math & Multi-Asset)
+- Upgrade `core_rebalancer` from drift/inverse-vol to Ledoit-Wolf covariance shrinkage, Hierarchical Risk Parity (HRP), and CVaR optimization with domestic/global constraints and turnover costs.
+- Add an Options Hedging Desk (protective puts/collars).
+- Upgrade market data to Alpaca Algo Trader Plus (real-time SIP + OPRA options) when needed.
+
+### Phase 4 (Multi-User & Multi-Broker)
+- Onboard external users via Alpaca Connect (OAuth 2.0) or embedded Alpaca Broker API.
+- Add a multi-broker aggregator adapter (e.g., SnapTrade/Plaid for Schwab, Fidelity, IBKR, Robinhood) behind `BrokerAdapter`.
+
+### Optional Future Feature Ideas
+- Natural-language Strategy Compiler: LLM compiles plain-English rules into inspectable JSON/YAML strategy configs + slider backtests.
+- Gamified Historical Market Replay Arena ("Agent vs. Human") scored on Sharpe/Sortino and drawdown discipline.
 
 ## Completed Sprints
 
 ### Sprint 0: Skeleton & Contracts
 - [x] **S0-01:** Initialize `pyproject.toml` via `uv` (`fastapi`, `uvicorn`, `pydantic>=2`, `duckdb`, `pytest`, `ruff`), `src/` and `tests/` layout, `/health` endpoint.
 - [x] **S0-02:** Core Pydantic v2 schemas in `src/schemas/`: `FundConfig`, `AutonomyTier`, `PMMode`, `AgentDeskConfig`, `AgentRole`, `ResearchMemo`, `TradeTicket`, `LifecycleTicket`, `RiskCheckResult`, `LedgerEvent`, `Position`, `ThesisJournal`, `PMFeedback` + validation tests.
-
-### Sprint 1: Risk Engine & Storage Core
-- [x] **S1-01:** Deterministic `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, the daily drawdown kill-switch, and pytest coverage.
-- [x] **S1-02:** SQLite repository (`src/memory/store.py`) with `fund_id`/`owner_id` scoping for funds, agents, tickets, immutable `ledger_events`, derived positions, `thesis_journal`, and `pm_feedback`, plus ledger-derived cash/TWR calculation helpers.
