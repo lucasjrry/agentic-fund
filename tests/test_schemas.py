@@ -143,6 +143,8 @@ def test_valid_models_construct() -> None:
         ticker="AAPL",
         quantity=Decimal("10"),
         price=Decimal("190"),
+        agent_id=desk.agent_id,
+        side=TradeSide.BUY,
         idempotency_key="fill-1",
     )
     position = Position(
@@ -295,12 +297,63 @@ def test_resize_requires_quantity() -> None:
 
 def test_fill_requires_trade_fields() -> None:
     fund = _fund()
+    desk = _desk(fund.fund_id)
     with pytest.raises(ValidationError):
         LedgerEvent(
             fund_id=fund.fund_id,
             event_type=LedgerEventType.FILL,
             cash_amount=Decimal("-1900"),
         )
+    with pytest.raises(ValidationError):
+        LedgerEvent(
+            fund_id=fund.fund_id,
+            event_type=LedgerEventType.FILL,
+            cash_amount=Decimal("-1900"),
+            ticker="AAPL",
+            quantity=Decimal("10"),
+            price=Decimal("190"),
+        )
+    with pytest.raises(ValidationError):
+        LedgerEvent(
+            fund_id=fund.fund_id,
+            event_type=LedgerEventType.FILL,
+            cash_amount=Decimal("-1800"),
+            ticker="AAPL",
+            quantity=Decimal("10"),
+            price=Decimal("190"),
+            agent_id=desk.agent_id,
+            side=TradeSide.BUY,
+        )
+
+
+def test_fee_and_dividend_cash_signs() -> None:
+    fund = _fund()
+    with pytest.raises(ValidationError):
+        LedgerEvent(
+            fund_id=fund.fund_id,
+            event_type=LedgerEventType.FEE,
+            cash_amount=Decimal("5"),
+        )
+    with pytest.raises(ValidationError):
+        LedgerEvent(
+            fund_id=fund.fund_id,
+            event_type=LedgerEventType.DIVIDEND,
+            cash_amount=Decimal("-5"),
+        )
+
+    fee = LedgerEvent(
+        fund_id=fund.fund_id,
+        event_type=LedgerEventType.FEE,
+        cash_amount=Decimal("-5"),
+    )
+    dividend = LedgerEvent(
+        fund_id=fund.fund_id,
+        event_type=LedgerEventType.DIVIDEND,
+        cash_amount=Decimal("12"),
+        ticker="AAPL",
+    )
+    assert fee.cash_amount == Decimal("-5")
+    assert dividend.cash_amount == Decimal("12")
 
 
 def test_ledger_event_is_immutable() -> None:
