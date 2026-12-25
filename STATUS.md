@@ -1,14 +1,14 @@
 # Project Status — `agentic-fund`
 
 **Phase:** V1 Foundation — Execution, Starter Agents, Learning & Autonomy
-**Current Ticket:** `S2-01` (`BrokerAdapter` protocol + mock/Alpaca Paper adapter)
+**Current Ticket:** `S2-02` (Analyst → AI PM → Risk Officer pipeline and two V1 desks)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
 ## Sprint Backlog (Vertical Slices)
 
 ### Sprint 2: Execution, 2 Starter Agents, Learning & Autonomy
-- [ ] **S2-01:** `BrokerAdapter` protocol (`account_id` for future multi-user support) + mock/Alpaca Paper adapter (`src/execution/alpaca_adapter.py`) with `client_order_id` idempotency and broker-side stop-loss/bracket orders.
+- [x] **S2-01:** `BrokerAdapter` protocol (`account_id` for future multi-user support) + mock/Alpaca Paper adapter (`src/execution/alpaca_adapter.py`) with `client_order_id` idempotency and broker-side stop-loss/bracket orders.
 - [ ] **S2-02:** Base `research_analyst` → `portfolio_manager` → `risk_officer` pipeline (`src/desks/base.py`) with structured Bull/Bear debate. V1 desks only: `core_rebalancer` (drift + inverse-vol) and `equities_swing` (tool-grounded news/bars pitches + `HOLD` / `TRIM` / `ADD` / `ADJUST_STOP` / `CLOSE`). Every ticket carries `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
 - [ ] **S2-03:** Closed-loop feedback memory (no fine-tuning): persist `PMFeedback` and closed-trade `ThesisJournal` post-mortems scoped to `fund_id` / `agent_id`; retrieve relevant lessons as context on later runs. Archetype tools stay hard-coded; mandate and sliders stay user-tuned.
 - [ ] **S2-04:** Autonomy router and pause/resume checkpointing for `tier_1_full_approval` (default), `tier_2_guardrailed_auto`, and `tier_3_full_autonomy`, plus per-desk `run_policy` (`session_only` | `always_on`) with scheduled background cycles (pre-market briefing, post-close `LifecycleReview`). Human approval remains a checkpoint before `execute_order`.
@@ -30,6 +30,7 @@
 - Never execute LLM-generated code at runtime.
 - Cash, cost basis, P&L, and TWR are derived only from append-only `ledger_events` (`DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`). Never mutate cash or position balances directly.
 - Orders carry `client_order_id` idempotency keys and support broker-side stop-loss/bracket orders.
+- If both Alpaca paper keys are absent, `broker_from_env()` falls back to the mock adapter. A single missing key is a config error. Live trading stays refused.
 - Market data V1 is $0/mo: Alpaca Basic + Finnhub, cached in DuckDB/Parquet with staleness checks.
 - Role (`research_analyst` → `portfolio_manager` → `risk_officer`) is separate from Specialty (product type, strategy style, horizon, risk tier 1–5, sub-book budget %, free-text mandate). V1 ships only `core_rebalancer` and `equities_swing`.
 - Current data supports US-listed equities and ETFs. V1 desks should propose `swing` (`equities_swing`) and `core` (`core_rebalancer`) trades. `tactical`/intraday is a poor fit until a later data upgrade. Details live in `ARCHITECTURE.md` §2.2.
@@ -54,22 +55,30 @@
 - The wrapper runs the fund gate first. A fund `Veto` short-circuits. A fund `Resize` is re-checked at the resized quantity, and the tighter workspace result wins.
 - `HOLD` and `ADJUST_STOP` skip conflict and buying-power math after the fund check; they still verify workspace identity.
 - Opposite-side conflicts and buying-power reservations include in-flight trade tickets, lifecycle `ADD` / `TRIM` / `CLOSE`, and supplied open orders. The ticket under evaluation is excluded by `ticket_id`.
-- Account snapshots are caller-supplied. S1-04 does not call `BrokerAdapter`. Until S2-01, callers must not list the same reservation as both a ticket and an open order.
+- Account snapshots are caller-supplied. S1-04 does not call `BrokerAdapter`. Callers must not list the same reservation as both a ticket and an open order.
 - `build_workspace_snapshot()` collects tickets across every fund for an `owner_id`. `SqliteStore.list_lifecycle_tickets()` was added for that assembly.
 - Tests stay offline and use a mock account snapshot.
 
+## S2-01 Implementation Notes
+- `BrokerAdapter` lives in `src/execution/`. Callers pass `account_id` and `user_id` on every request. Agents never import the factory or read broker keys.
+- `broker_from_env()` uses Alpaca Paper when both `ALPACA_API_KEY` and `ALPACA_API_SECRET` are set. If both are empty, it returns `MockBrokerAdapter`. One missing key raises `ExecutionConfigError`.
+- Submit requires `client_order_id`. Resubmitting the same id returns the existing order.
+- Trade entries can carry broker-side brackets (`stop_loss` + `take_profit`). `replace_stop()` updates a working stop for later `ADJUST_STOP`.
+- `get_account_snapshot()` maps cash, buying power, and working orders into the S1-04 `AccountSnapshot`. Held bracket legs are omitted until they become working orders.
+- The adapter does not re-run `RiskEngine` or workspace risk, write ledger `FILL` events, or mark tickets executed. Those stay with later pipeline and autonomy tickets.
+- Tests stay offline with the mock adapter and an injected fake Alpaca client.
+
 ## Next Steps
-1. **S2-01:** Add `BrokerAdapter` with mock + Alpaca Paper, `client_order_id`, and bracket/stop orders. After this lands, workspace buying-power checks can read a live paper-account snapshot.
-2. **S2-02:** Build the Analyst → AI PM → Risk Officer pipeline and the two V1 desks. Ground every numeric claim in `src/data/` tool output and attach `decision_trace` + `dedup_key`. The `research_analyst` should also retain a high-level `MarketOutlook`; do not build a separate outlook service. Tickets that share the paper account must pass the workspace wrappers after the fund-level `RiskEngine`.
-3. **S2-03:** Retrieve `PMFeedback` and closed-trade `ThesisJournal` lessons on later runs. No fine-tuning.
-4. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`.
-5. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
-6. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
-7. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`. Defer that work to `S2-02`.
+1. **S2-02:** Build the Analyst → AI PM → Risk Officer pipeline and the two V1 desks. Ground every numeric claim in `src/data/` tool output and attach `decision_trace` + `dedup_key`. The `research_analyst` should also retain a high-level `MarketOutlook`; do not build a separate outlook service. Tickets that share the paper account must pass the workspace wrappers after the fund-level `RiskEngine`. Map approved tickets onto `BrokerAdapter` without giving agents broker keys.
+2. **S2-03:** Retrieve `PMFeedback` and closed-trade `ThesisJournal` lessons on later runs. No fine-tuning.
+3. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`.
+4. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
+5. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
+6. Workspace buying-power checks can now read `BrokerAdapter.get_account_snapshot()` instead of a hand-built account snapshot.
+7. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`.
 
 ## Open Questions
 - **Mark source for TWR and risk:** Prefer IEX snapshot last trade, delayed SIP daily close, or let the caller choose per use case?
-- **S2-01 missing keys:** If Alpaca paper keys are absent, should local runs default to the mock adapter automatically?
 - **S2-02 model routing:** Which LLM vendor and model IDs should V1 use for pitches vs routine `HOLD` checks?
 - **Finnhub free window:** Is ~1 month of earnings history enough for `equities_swing`, or should S2-02 restrict earnings lookback to that window?
 - **Vendor retries:** Should S2-02 add retry/backoff for Alpaca 200/min and Finnhub 60/min limits, or keep S1-03 fail-fast behavior?
