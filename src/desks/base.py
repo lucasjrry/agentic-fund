@@ -9,6 +9,7 @@ from src.desks.grounding import assert_numbers_grounded, grounded_values
 from src.desks.reasoner import FakeReasoner, MemoNarrative, Reasoner, ResearchFacts
 from src.firm.workspace_risk import evaluate_lifecycle_workspace, evaluate_trade_workspace
 from src.firm.workspace_snapshot import AccountSnapshot
+from src.memory.feedback import lesson_citation_summary, retrieve_lessons
 from src.memory.snapshot import build_risk_snapshot
 from src.memory.store import SqliteStore
 from src.memory.workspace_snapshot import build_workspace_snapshot
@@ -17,7 +18,7 @@ from src.schemas.desk import AgentDeskConfig
 from src.schemas.fund import FundConfig
 from src.schemas.outlook import MarketOutlook
 from src.schemas.portfolio import Position, ThesisJournal
-from src.schemas.research import ResearchMemo
+from src.schemas.research import ResearchMemo, ToolCitation
 from src.schemas.tickets import (
     DecisionTraceEntry,
     DecisionTraceStep,
@@ -209,12 +210,35 @@ def apply_risk_and_persist(
 
 
 def research_ticker(
+    store: SqliteStore,
     market_data: MarketDataProvider,
     reasoner: Reasoner,
+    context: DeskContext,
     ticker: str,
-    now: datetime,
 ) -> tuple[ResearchFacts, MemoNarrative]:
-    facts, *_ = pull_research_facts(market_data, ticker, now)
+    facts, *_ = pull_research_facts(market_data, ticker, context.now)
+    lessons = retrieve_lessons(
+        store,
+        fund_id=context.fund.fund_id,
+        owner_id=context.fund.owner_id,
+        agent_id=context.desk.agent_id,
+        ticker=ticker,
+    )
+    citation = ToolCitation(
+        tool_name="feedback_memory",
+        as_of=context.now,
+        summary=lesson_citation_summary(lessons),
+    )
+    facts = ResearchFacts(
+        ticker=facts.ticker,
+        price=facts.price,
+        trailing_return=facts.trailing_return,
+        volatility=facts.volatility,
+        news_headlines=facts.news_headlines,
+        earnings_dates=facts.earnings_dates,
+        lessons=tuple(lessons),
+        citations=(*facts.citations, citation),
+    )
     narrative = reasoner.research_memo(facts)
     return facts, narrative
 

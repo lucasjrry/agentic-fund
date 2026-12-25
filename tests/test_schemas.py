@@ -8,6 +8,7 @@ from src.schemas import (
     AgentDeskConfig,
     AgentRole,
     AutonomyTier,
+    ClosedTradeReview,
     FundConfig,
     LedgerEvent,
     LedgerEventType,
@@ -25,6 +26,7 @@ from src.schemas import (
     ThesisJournal,
     TicketStatus,
     ToolCitation,
+    TradeOutcome,
     TradeSide,
     TradeTicket,
     pending_decision_trace,
@@ -193,6 +195,20 @@ def test_valid_models_construct() -> None:
     assert position.quantity == Decimal("10")
     assert journal.invalidation
     assert feedback.action == PMAction.APPROVE
+    review = ClosedTradeReview(
+        fund_id=fund.fund_id,
+        agent_id=desk.agent_id,
+        ticker="aapl",
+        entry_thesis=trade.thesis,
+        bull_case=trade.bull_case,
+        bear_case=trade.bear_case,
+        invalidation=trade.invalidation,
+        outcome=TradeOutcome.LOSS,
+        realized_pnl=Decimal("-120"),
+        exit_reason="Stop hit after the breakout failed",
+        lesson="Do not add after a failed breakout",
+    )
+    assert review.ticker == "AAPL"
 
 
 def test_missing_fund_id_or_owner_id_fails() -> None:
@@ -278,6 +294,25 @@ def test_lifecycle_ticket_action_rules() -> None:
     )
     assert trim.quantity == Decimal("4")
     assert adjusted.new_stop == Decimal("185")
+
+
+def test_closed_trade_review_requires_lesson_and_outcome() -> None:
+    fund = _fund()
+    desk = _desk(fund.fund_id)
+    with pytest.raises(ValidationError):
+        ClosedTradeReview(
+            fund_id=fund.fund_id,
+            agent_id=desk.agent_id,
+            ticker="AAPL",
+            entry_thesis="Breakout continuation",
+            bull_case="Volume supports the move",
+            bear_case="Failed breakout risk",
+            invalidation="Close below support",
+            outcome=TradeOutcome.WIN,
+            realized_pnl=Decimal("40"),
+            exit_reason="Target reached",
+            lesson="",
+        )
 
 
 def test_resize_requires_quantity() -> None:

@@ -70,7 +70,7 @@ def run_core_rebalancer(
             ticket=None,
             skipped_reason="cooldown",
         )
-    facts, narrative = research_ticker(market_data, reasoner, ticker, as_of)
+    facts, narrative = research_ticker(store, market_data, reasoner, context, ticker)
     memo = build_memo(store, context, facts, narrative)
     synthesis = reasoner.pm_synthesis(facts, narrative)
     ticket = TradeTicket(
