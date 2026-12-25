@@ -1,7 +1,7 @@
 # Project Status — `agentic-fund`
 
 **Phase:** V1 Foundation — Execution, Starter Agents, Learning & Autonomy
-**Current Ticket:** `S2-02` (Analyst → AI PM → Risk Officer pipeline and two V1 desks)
+**Current Ticket:** `S2-03` (closed-loop `PMFeedback` and `ThesisJournal` retrieval)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
@@ -9,7 +9,7 @@
 
 ### Sprint 2: Execution, 2 Starter Agents, Learning & Autonomy
 - [x] **S2-01:** `BrokerAdapter` protocol (`account_id` for future multi-user support) + mock/Alpaca Paper adapter (`src/execution/alpaca_adapter.py`) with `client_order_id` idempotency and broker-side stop-loss/bracket orders.
-- [ ] **S2-02:** Base `research_analyst` → `portfolio_manager` → `risk_officer` pipeline (`src/desks/base.py`) with structured Bull/Bear debate. V1 desks only: `core_rebalancer` (drift + inverse-vol) and `equities_swing` (tool-grounded news/bars pitches + `HOLD` / `TRIM` / `ADD` / `ADJUST_STOP` / `CLOSE`). Every ticket carries `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
+- [x] **S2-02:** Base `research_analyst` → `portfolio_manager` → `risk_officer` pipeline (`src/desks/base.py`) with structured Bull/Bear debate. V1 desks only: `core_rebalancer` (drift + inverse-vol) and `equities_swing` (tool-grounded news/bars pitches + `HOLD` / `TRIM` / `ADD` / `ADJUST_STOP` / `CLOSE`). Every ticket carries `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
 - [ ] **S2-03:** Closed-loop feedback memory (no fine-tuning): persist `PMFeedback` and closed-trade `ThesisJournal` post-mortems scoped to `fund_id` / `agent_id`; retrieve relevant lessons as context on later runs. Archetype tools stay hard-coded; mandate and sliders stay user-tuned.
 - [ ] **S2-04:** Autonomy router and pause/resume checkpointing for `tier_1_full_approval` (default), `tier_2_guardrailed_auto`, and `tier_3_full_autonomy`, plus per-desk `run_policy` (`session_only` | `always_on`) with scheduled background cycles (pre-market briefing, post-close `LifecycleReview`). Human approval remains a checkpoint before `execute_order`.
 
@@ -34,7 +34,8 @@
 - Market data V1 is $0/mo: Alpaca Basic + Finnhub, cached in DuckDB/Parquet with staleness checks.
 - Role (`research_analyst` → `portfolio_manager` → `risk_officer`) is separate from Specialty (product type, strategy style, horizon, risk tier 1–5, sub-book budget %, free-text mandate). V1 ships only `core_rebalancer` and `equities_swing`.
 - Current data supports US-listed equities and ETFs. V1 desks should propose `swing` (`equities_swing`) and `core` (`core_rebalancer`) trades. `tactical`/intraday is a poor fit until a later data upgrade. Details live in `ARCHITECTURE.md` §2.2.
-- High-level market state (`MarketOutlook`: tape, sector/industry tilts, watchlist) is owned by the `research_analyst` and deferred to desk work. Valuation claims need fundamentals. Details live in `ARCHITECTURE.md` §2.3–2.4.
+- High-level market state (`MarketOutlook`: tape, sector/industry tilts, watchlist) is owned by the `research_analyst`. Valuation claims need fundamentals. Details live in `ARCHITECTURE.md` §2.3–2.4.
+- S2-02 reasoning uses a `Reasoner` protocol and deterministic `FakeReasoner`. Live LLM vendors stay deferred. Tickets stop at `pending_pm` after fund and workspace risk.
 - Learning is three-layer with no fine-tuning: hard-coded archetype tools/math, user-tuned mandate/sliders, closed-loop `PMFeedback` + `ThesisJournal` memory.
 - Default autonomy is `tier_1_full_approval`. Per-desk `run_policy` is `session_only` or `always_on`.
 - `pm_mode` is presentation-only over identical schemas.
@@ -68,20 +69,28 @@
 - The adapter does not re-run `RiskEngine` or workspace risk, write ledger `FILL` events, or mark tickets executed. Those stay with later pipeline and autonomy tickets.
 - Tests stay offline with the mock adapter and an injected fake Alpaca client.
 
+## S2-02 Implementation Notes
+- `src/desks/base.py` runs one Analyst → AI PM → Risk Officer cycle. `run_desk_cycle()` dispatches `core_rebalancer` or `equities_swing` from the desk horizon.
+- Desks receive injected `MarketDataProvider`, `Reasoner`, store, and `AccountSnapshot`. They never import broker keys, Alpaca, or Finnhub.
+- `FakeReasoner` writes narrative only. Numeric claims must match tool citations or deterministic desk math.
+- Tickets now require `decision_trace` and `dedup_key`. A matching key inside the 24-hour cooldown is skipped.
+- `MarketOutlook` is persisted per `fund_id` / `agent_id`. Outlook proxies are `SPY`, `QQQ`, `IWM`, and sector ETFs. No valuation ratios.
+- After workspace risk, approved or resized tickets stop at `pending_pm`. Vetoes are stored as `rejected`. S2-02 does not call `BrokerAdapter` or write `FILL` events.
+- `equities_swing` earnings lookback is 31 days. Vendor calls stay fail-fast.
+- Tests stay offline with mock market data, the fake reasoner, and a supplied account snapshot.
+
 ## Next Steps
-1. **S2-02:** Build the Analyst → AI PM → Risk Officer pipeline and the two V1 desks. Ground every numeric claim in `src/data/` tool output and attach `decision_trace` + `dedup_key`. The `research_analyst` should also retain a high-level `MarketOutlook`; do not build a separate outlook service. Tickets that share the paper account must pass the workspace wrappers after the fund-level `RiskEngine`. Map approved tickets onto `BrokerAdapter` without giving agents broker keys.
-2. **S2-03:** Retrieve `PMFeedback` and closed-trade `ThesisJournal` lessons on later runs. No fine-tuning.
-3. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`.
-4. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
-5. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
-6. Workspace buying-power checks can now read `BrokerAdapter.get_account_snapshot()` instead of a hand-built account snapshot.
-7. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`.
+1. **S2-03:** Retrieve `PMFeedback` and closed-trade `ThesisJournal` lessons on later runs. No fine-tuning.
+2. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`. Map human-approved tickets onto `BrokerAdapter` without giving agents broker keys.
+3. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
+4. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
+5. Workspace buying-power checks can now read `BrokerAdapter.get_account_snapshot()` instead of a hand-built account snapshot.
+6. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`.
 
 ## Open Questions
 - **Mark source for TWR and risk:** Prefer IEX snapshot last trade, delayed SIP daily close, or let the caller choose per use case?
-- **S2-02 model routing:** Which LLM vendor and model IDs should V1 use for pitches vs routine `HOLD` checks?
-- **Finnhub free window:** Is ~1 month of earnings history enough for `equities_swing`, or should S2-02 restrict earnings lookback to that window?
-- **Vendor retries:** Should S2-02 add retry/backoff for Alpaca 200/min and Finnhub 60/min limits, or keep S1-03 fail-fast behavior?
+- **S2-02 model routing:** Which LLM vendor and model IDs should V1 use for pitches vs routine `HOLD` checks? S2-02 ships the `Reasoner` protocol and fake only.
+- **Vendor retries:** Should a later ticket add retry/backoff for Alpaca 200/min and Finnhub 60/min limits, or keep S1-03 fail-fast behavior?
 - **Live smoke test:** Who will supply local Alpaca paper + Finnhub keys for an optional non-CI smoke test of the live adapters?
 - **Fundamentals source:** Confirm whether Finnhub free Basic Financials (`/stock/metric`) is usable with our key. Prefer SEC EDGAR for as-reported statements either way.
 - **MarketOutlook cadence:** Refresh post-close only, or also pre-open? Keep this open until the research agent and desk scheduling are designed.

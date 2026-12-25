@@ -4,9 +4,12 @@ from src.schemas.common import V1_OWNER_ID
 from src.schemas.desk import AgentDeskConfig, AgentRole, HoldingHorizon
 from src.schemas.fund import AutonomyTier, FundConfig, PMMode
 from src.schemas.ledger import LedgerEvent, LedgerEventType
+from src.schemas.outlook import MarketOutlook, TapeState
 from src.schemas.portfolio import PMAction, PMFeedback, Position, ThesisJournal
 from src.schemas.research import ResearchMemo, ToolCitation
 from src.schemas.tickets import (
+    DecisionTraceEntry,
+    DecisionTraceStep,
     LifecycleAction,
     LifecycleTicket,
     RiskCheckResult,
@@ -14,6 +17,7 @@ from src.schemas.tickets import (
     TicketStatus,
     TradeSide,
     TradeTicket,
+    pending_decision_trace,
 )
 
 __all__ = [
@@ -24,9 +28,12 @@ __all__ = [
     "FundConfig",
     "HoldingHorizon",
     "LedgerEvent",
+    "DecisionTraceEntry",
+    "DecisionTraceStep",
     "LedgerEventType",
     "LifecycleAction",
     "LifecycleTicket",
+    "MarketOutlook",
     "PMAction",
     "PMFeedback",
     "PMMode",
@@ -35,8 +42,10 @@ __all__ = [
     "RiskCheckResult",
     "RiskDecision",
     "ThesisJournal",
+    "TapeState",
     "TicketStatus",
     "ToolCitation",
     "TradeSide",
     "TradeTicket",
+    "pending_decision_trace",
 ]

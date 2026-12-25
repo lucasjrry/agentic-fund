@@ -63,7 +63,7 @@ Paid upgrades (Alpaca Algo Trader Plus, real-time SIP, OPRA) stay out of V1.
 
 ## 2.2 V1 Trade Universe and Horizons
 
-Desks are not implemented yet (`src/desks/` is still a stub; proposals start at `S2-02`). The current data layer already constrains what those desks can ground.
+V1 desks live in `src/desks/`: `core_rebalancer` and `equities_swing`. The current data layer constrains what those desks can ground.
 
 **Supported universe:** US-listed equities and ETFs. Alpaca Basic serves stock bars and stock snapshots. V1 has no options, futures, crypto, or FX feed.
 
@@ -72,7 +72,7 @@ Desks are not implemented yet (`src/desks/` is still a stub; proposals start at 
 - IEX snapshot last trade, bid, and ask. This is a single-exchange print: usable for paper marks and stops, weaker for precise intraday entries.
 - Finnhub company news and earnings dates. Free-tier earnings coverage is about one month, which fits near-term swing research.
 
-**Planned V1 proposals** once desks land:
+**V1 proposals:**
 
 | Desk | Asset | Horizon | Trade types |
 | --- | --- | --- | --- |
@@ -88,7 +88,7 @@ The schema allows `tactical` \| `swing` \| `core`, and tickets already carry sid
 
 ## 2.3 Market Outlook
 
-High-level **market state** belongs to the `research_analyst`. It is research output and retained memory, not a separate service and not a trade ticket. Implementation waits for desk work (`S2-02`); it does not block `S1-04`.
+High-level **market state** belongs to the `research_analyst`. It is research output and retained memory, not a separate service and not a trade ticket.
 
 When the research agent is built, a retained `MarketOutlook` should cover:
 - overall tape: constructive, mixed, or defensive

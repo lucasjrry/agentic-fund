@@ -15,6 +15,7 @@ from src.schemas import (
     RiskDecision,
     TradeSide,
 )
+from src.schemas.tickets import pending_decision_trace
 from tests.test_schemas import _citation, _desk, _fund, _memo, _trade
 
 
@@ -58,6 +59,8 @@ def _lifecycle(fund, desk, **overrides: object) -> LifecycleTicket:
         "action": LifecycleAction.HOLD,
         "thesis_review": "Thesis remains intact after the latest close",
         "cited_tools": [_citation()],
+        "decision_trace": pending_decision_trace(),
+        "dedup_key": "test:AAPL:lifecycle",
     }
     payload.update(overrides)
     return LifecycleTicket.model_validate(payload)
