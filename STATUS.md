@@ -35,6 +35,7 @@
 - Orders carry `client_order_id` idempotency keys and support broker-side stop-loss/bracket orders.
 - Market data V1 is $0/mo: Alpaca Basic + Finnhub, cached in DuckDB/Parquet with staleness checks.
 - Role (`research_analyst` → `portfolio_manager` → `risk_officer`) is separate from Specialty (product type, strategy style, horizon, risk tier 1–5, sub-book budget %, free-text mandate). V1 ships only `core_rebalancer` and `equities_swing`.
+- Current data supports US-listed equities and ETFs. V1 desks should propose `swing` (`equities_swing`) and `core` (`core_rebalancer`) trades. `tactical`/intraday is a poor fit until a later data upgrade. Details live in `ARCHITECTURE.md` §2.2.
 - Learning is three-layer with no fine-tuning: hard-coded archetype tools/math, user-tuned mandate/sliders, closed-loop `PMFeedback` + `ThesisJournal` memory.
 - Default autonomy is `tier_1_full_approval`. Per-desk `run_policy` is `session_only` or `always_on`.
 - `pm_mode` is presentation-only over identical schemas.

@@ -61,6 +61,31 @@ Agents never guess prices or news. A swappable `MarketDataProvider` in `src/data
 
 Paid upgrades (Alpaca Algo Trader Plus, real-time SIP, OPRA) stay out of V1.
 
+## 2.2 V1 Trade Universe and Horizons
+
+Desks are not implemented yet (`src/desks/` is still a stub; proposals start at `S2-02`). The current data layer already constrains what those desks can ground.
+
+**Supported universe:** US-listed equities and ETFs. Alpaca Basic serves stock bars and stock snapshots. V1 has no options, futures, crypto, or FX feed.
+
+**Available tool outputs:**
+- OHLCV bars at `1Min`, `5Min`, `15Min`, `1Hour`, and `1Day`. History can use delayed SIP once the window is at least 15 minutes old.
+- IEX snapshot last trade, bid, and ask. This is a single-exchange print: usable for paper marks and stops, weaker for precise intraday entries.
+- Finnhub company news and earnings dates. Free-tier earnings coverage is about one month, which fits near-term swing research.
+
+**Planned V1 proposals** once desks land:
+
+| Desk | Asset | Horizon | Trade types |
+| --- | --- | --- | --- |
+| `core_rebalancer` | US equities / ETFs | `core` | Drift and inverse-vol rebalance checks |
+| `equities_swing` | US equities | `swing` | Thesis pitches, then `HOLD` / `TRIM` / `ADD` / `ADJUST_STOP` / `CLOSE` |
+
+The schema allows `tactical` \| `swing` \| `core`, and tickets already carry side, size, entry, stop, take-profit, and horizon. Risk checks currently key off the fund's allowed asset classes, with tests defaulting to `US Equities`.
+
+**Horizon fit for the current data:**
+- `swing`: best match. Daily bars, delayed SIP history, news, and nearby earnings dates can support multi-day equity theses.
+- `core`: also a good match for ETF/equity rebalancing off daily bars and snapshots.
+- `tactical` / intraday: bar timeframes exist, but free IEX snapshots and 15-minute delayed SIP make true tactical trading a poor fit until a later data upgrade.
+
 ## 3. Decision Pipeline & Ticket Loops
 
 Pipeline order: **Research Analyst → AI PM → Risk Officer / RiskEngine → autonomy checkpoint → execution (when allowed)**.

@@ -41,7 +41,7 @@ Keep **Role** (pipeline seat) separate from **Specialty** (what the agent knows 
 
 Specialty knobs live on `AgentDeskConfig`: product/asset category, strategy style, holding horizon (`tactical` \| `swing` \| `core`), risk appetite (`1-5`), virtual sub-book budget (`%` of fund capital), free-text mandate, and per-desk `run_policy` (`session_only` \| `always_on`).
 
-V1 ships only two concrete desks: `core_rebalancer` (drift + inverse-vol) and `equities_swing`. Every ticket must include a `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
+V1 ships only two concrete desks: `core_rebalancer` (drift + inverse-vol, `core` horizon, US equities/ETFs) and `equities_swing` (`swing` horizon, US equities). Current market data does not support options, futures, crypto, or FX, and `tactical`/intraday proposals are out of V1 scope. Every ticket must include a `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
 
 ## Autonomy & Human Checkpoints
 
