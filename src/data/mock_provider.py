@@ -65,11 +65,7 @@ class MockMarketDataProvider:
         symbol = normalize_ticker(ticker)
         self.calls.append(("get_news", symbol))
         _require_aware(start, end)
-        return [
-            item
-            for item in self._news.get(symbol, [])
-            if start <= item.published_at <= end
-        ]
+        return [item for item in self._news.get(symbol, []) if start <= item.published_at <= end]
 
     def get_earnings(
         self,

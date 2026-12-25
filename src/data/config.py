@@ -36,9 +36,7 @@ def load_market_data_settings(
         if not value
     ]
     if missing:
-        raise MarketDataConfigError(
-            "missing market-data credentials: " + ", ".join(missing)
-        )
+        raise MarketDataConfigError("missing market-data credentials: " + ", ".join(missing))
     cache_dir = Path(env.get("MARKET_DATA_CACHE_DIR", str(DEFAULT_CACHE_DIR)))
     owner_id = env.get("MARKET_DATA_OWNER_ID", V1_OWNER_ID).strip() or V1_OWNER_ID
     return MarketDataSettings(
