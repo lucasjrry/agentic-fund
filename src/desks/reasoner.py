@@ -15,6 +15,7 @@ class ResearchFacts:
     volatility: Decimal
     news_headlines: tuple[str, ...] = ()
     earnings_dates: tuple[str, ...] = ()
+    lessons: tuple[str, ...] = ()
     citations: tuple[ToolCitation, ...] = ()
 
 
@@ -59,12 +60,16 @@ class FakeReasoner:
     def research_memo(self, facts: ResearchFacts) -> MemoNarrative:
         headline = facts.news_headlines[0] if facts.news_headlines else "no fresh headline"
         earnings = facts.earnings_dates[0] if facts.earnings_dates else "no nearby earnings date"
+        lesson = facts.lessons[0] if facts.lessons else "no prior lesson"
         return MemoNarrative(
             thesis=(
                 f"{facts.ticker} last price {facts.price} with trailing return "
                 f"{facts.trailing_return}"
             ),
-            bull_case=(f"Bull case: {facts.ticker} holds {facts.price} while news says {headline}"),
+            bull_case=(
+                f"Bull case: {facts.ticker} holds {facts.price} while news says {headline}. "
+                f"Prior lesson: {lesson}"
+            ),
             bear_case=(f"Bear case: {facts.ticker} volatility {facts.volatility} and {earnings}"),
             invalidation=f"Daily close back through {facts.price} against the pitch",
         )
@@ -96,7 +101,11 @@ class FakeReasoner:
         )
 
     def pm_synthesis(self, facts: ResearchFacts, memo: MemoNarrative) -> str:
-        return f"PM synthesis for {facts.ticker} at {facts.price}: {memo.thesis}"
+        lesson = facts.lessons[0] if facts.lessons else "no prior lesson"
+        return (
+            f"PM synthesis for {facts.ticker} at {facts.price}: {memo.thesis}. "
+            f"Prior lesson: {lesson}"
+        )
 
     def risk_explanation(self, result: RiskCheckResult) -> str:
         return result.explanation

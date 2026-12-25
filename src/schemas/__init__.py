@@ -5,7 +5,14 @@ from src.schemas.desk import AgentDeskConfig, AgentRole, HoldingHorizon
 from src.schemas.fund import AutonomyTier, FundConfig, PMMode
 from src.schemas.ledger import LedgerEvent, LedgerEventType
 from src.schemas.outlook import MarketOutlook, TapeState
-from src.schemas.portfolio import PMAction, PMFeedback, Position, ThesisJournal
+from src.schemas.portfolio import (
+    ClosedTradeReview,
+    PMAction,
+    PMFeedback,
+    Position,
+    ThesisJournal,
+    TradeOutcome,
+)
 from src.schemas.research import ResearchMemo, ToolCitation
 from src.schemas.tickets import (
     DecisionTraceEntry,
@@ -25,6 +32,7 @@ __all__ = [
     "AgentDeskConfig",
     "AgentRole",
     "AutonomyTier",
+    "ClosedTradeReview",
     "FundConfig",
     "HoldingHorizon",
     "LedgerEvent",
@@ -45,6 +53,7 @@ __all__ = [
     "TapeState",
     "TicketStatus",
     "ToolCitation",
+    "TradeOutcome",
     "TradeSide",
     "TradeTicket",
     "pending_decision_trace",

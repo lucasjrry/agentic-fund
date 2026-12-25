@@ -79,7 +79,7 @@ def run_equities_swing(
             cooldown,
         )
     ticker = watchlist[0]
-    facts, narrative = research_ticker(market_data, reasoner, ticker, as_of)
+    facts, narrative = research_ticker(store, market_data, reasoner, context, ticker)
     memo = build_memo(store, context, facts, narrative)
     if facts.trailing_return <= ZERO:
         return DeskCycleResult(
@@ -151,7 +151,7 @@ def _review_position(
     position: Position,
     cooldown,
 ) -> DeskCycleResult:
-    facts, narrative = research_ticker(market_data, reasoner, position.ticker, context.now)
+    facts, narrative = research_ticker(store, market_data, reasoner, context, position.ticker)
     memo = build_memo(store, context, facts, narrative)
     price = facts.price
     stop = position.avg_cost * STOP_PCT

@@ -57,7 +57,8 @@ Agents never guess prices or news. A swappable `MarketDataProvider` in `src/data
 
 - **Alpaca Basic (Free):** historical OHLCV bars and IEX real-time snapshots (SIP is 15-min delayed).
 - **Finnhub (Free):** company news and earnings dates.
-- Local **DuckDB / Parquet cache** with staleness checks so multiple agents do not redundantly hit external APIs on the same cycle.
+- Local **DuckDB / Parquet cache** with staleness checks so multiple agents do not redundantly hit external APIs on the same cycle. This cache is a freshness layer: expired keys are refetched and overwritten.
+- Planned **append-only retention archive** (`S2-05`): persist daily bars, news, and earnings locally so desks can look back after vendor windows expire, especially Finnhub free earnings and news. Keep the TTL cache for live fetches. V1 retains the traded/watchlist universe; full-market 1-minute or tick history stays out of scope.
 
 Paid upgrades (Alpaca Algo Trader Plus, real-time SIP, OPRA) stay out of V1.
 
@@ -163,7 +164,7 @@ Event types: `DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`.
 1. **Tool-First, Grounded Reasoning.** Agents must never guess prices, ratios, or volatility from training memory. Every numeric claim in a `ResearchMemo` or `TradeTicket` must cite deterministic tool output.
 2. **Structured Debate (Bull vs. Bear).** Before an AI PM pitches a trade, Bull and Bear analyst perspectives must be generated and reconciled, with explicit invalidation criteria.
 3. **Model Routing.** Reserve stronger reasoning models for trade pitches, thesis synthesis, and post-mortems. Use faster/cheaper models for routine `HOLD` checks and news triage.
-4. **Closed-Loop Memory.** Store closed-trade outcomes and human `PMFeedback` (rejections, resizes, reasons) scoped to `fund_id` / `agent_id`, and retrieve relevant past lessons on future runs.
+4. **Closed-Loop Memory.** Store closed-trade outcomes and human `PMFeedback` (rejections, resizes, reasons) scoped to `fund_id` / `agent_id`, and retrieve relevant past lessons on future runs. V1 retrieval is deterministic SQLite ranking, not `pgvector`. Lessons are context for later memos and tickets; they do not replace archetype math or the RiskEngine.
 
 Agent learning is three-layer with **no fine-tuning**:
 

@@ -1,6 +1,11 @@
 """SQLite store, ledger math, and TWR helpers."""
 
 from src.memory.errors import FundNotFoundError, LedgerError, ScopeError, StoreError
+from src.memory.feedback import (
+    record_closed_trade,
+    record_pm_action,
+    retrieve_lessons,
+)
 from src.memory.ledger import cash_balance, cash_delta, derive_positions, realized_pnl
 from src.memory.performance import (
     FundPerformance,
@@ -28,6 +33,9 @@ __all__ = [
     "cash_delta",
     "derive_positions",
     "fund_performance",
+    "record_closed_trade",
+    "record_pm_action",
+    "retrieve_lessons",
     "nav_at",
     "net_external_flow",
     "realized_pnl",

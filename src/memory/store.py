@@ -7,13 +7,13 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
-from src.memory.errors import FundNotFoundError, LedgerError, ScopeError
+from src.memory.errors import FundNotFoundError, LedgerError, ScopeError, StoreError
 from src.memory.ledger import cash_balance, derive_positions, replay_ledger
 from src.schemas.desk import AgentDeskConfig
 from src.schemas.fund import FundConfig
 from src.schemas.ledger import LedgerEvent, LedgerEventType
 from src.schemas.outlook import MarketOutlook
-from src.schemas.portfolio import PMFeedback, Position, ThesisJournal
+from src.schemas.portfolio import ClosedTradeReview, PMFeedback, Position, ThesisJournal
 from src.schemas.research import ResearchMemo
 from src.schemas.tickets import LifecycleTicket, TradeTicket
 
@@ -78,6 +78,28 @@ CREATE TABLE IF NOT EXISTS pm_feedback (
     owner_id TEXT NOT NULL,
     payload TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS closed_trade_reviews (
+    review_id TEXT PRIMARY KEY,
+    fund_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    closed_at TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS closed_trade_reviews_no_update
+BEFORE UPDATE ON closed_trade_reviews
+BEGIN
+    SELECT RAISE(ABORT, 'closed_trade_reviews is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS closed_trade_reviews_no_delete
+BEFORE DELETE ON closed_trade_reviews
+BEGIN
+    SELECT RAISE(ABORT, 'closed_trade_reviews is append-only');
+END;
 
 CREATE TABLE IF NOT EXISTS market_outlooks (
     fund_id TEXT NOT NULL,
@@ -386,6 +408,24 @@ class SqliteStore:
             return None
         return ThesisJournal.model_validate_json(row["payload"])
 
+    def list_thesis_journals(
+        self,
+        fund_id: UUID,
+        owner_id: str,
+        agent_id: UUID,
+    ) -> list[ThesisJournal]:
+        self._require_fund_scope(fund_id, owner_id)
+        self._require_agent(fund_id, owner_id, agent_id)
+        rows = self._conn.execute(
+            """
+            SELECT payload FROM thesis_journal
+            WHERE fund_id = ? AND owner_id = ? AND agent_id = ?
+            ORDER BY ticker
+            """,
+            (str(fund_id), owner_id, str(agent_id)),
+        ).fetchall()
+        return [ThesisJournal.model_validate_json(row["payload"]) for row in rows]
+
     def save_pm_feedback(self, feedback: PMFeedback) -> PMFeedback:
         self._require_matching_fund(feedback.fund_id, feedback.owner_id)
         self._require_agent(feedback.fund_id, feedback.owner_id, feedback.agent_id)
@@ -409,6 +449,71 @@ class SqliteStore:
         return self._list_scoped_payloads(
             "pm_feedback", fund_id, owner_id, PMFeedback, "feedback_id"
         )
+
+    def list_pm_feedback_for_agent(
+        self,
+        fund_id: UUID,
+        owner_id: str,
+        agent_id: UUID,
+    ) -> list[PMFeedback]:
+        return [
+            item for item in self.list_pm_feedback(fund_id, owner_id) if item.agent_id == agent_id
+        ]
+
+    def save_closed_trade_review(self, review: ClosedTradeReview) -> ClosedTradeReview:
+        self._require_matching_fund(review.fund_id, review.owner_id)
+        self._require_agent(review.fund_id, review.owner_id, review.agent_id)
+        try:
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO closed_trade_reviews (
+                        review_id, fund_id, owner_id, agent_id, ticker, closed_at, payload
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(review.review_id),
+                        str(review.fund_id),
+                        review.owner_id,
+                        str(review.agent_id),
+                        review.ticker,
+                        review.closed_at.isoformat(),
+                        _dump(review),
+                    ),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise StoreError("closed trade review could not be appended") from exc
+        return review
+
+    def list_closed_trade_reviews(
+        self,
+        fund_id: UUID,
+        owner_id: str,
+        agent_id: UUID,
+        ticker: str | None = None,
+    ) -> list[ClosedTradeReview]:
+        self._require_fund_scope(fund_id, owner_id)
+        self._require_agent(fund_id, owner_id, agent_id)
+        if ticker is None:
+            rows = self._conn.execute(
+                """
+                SELECT payload FROM closed_trade_reviews
+                WHERE fund_id = ? AND owner_id = ? AND agent_id = ?
+                ORDER BY closed_at, review_id
+                """,
+                (str(fund_id), owner_id, str(agent_id)),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                """
+                SELECT payload FROM closed_trade_reviews
+                WHERE fund_id = ? AND owner_id = ? AND agent_id = ? AND ticker = ?
+                ORDER BY closed_at, review_id
+                """,
+                (str(fund_id), owner_id, str(agent_id), ticker.strip().upper()),
+            ).fetchall()
+        return [ClosedTradeReview.model_validate_json(row["payload"]) for row in rows]
 
     def save_market_outlook(self, outlook: MarketOutlook) -> MarketOutlook:
         self._require_matching_fund(outlook.fund_id, outlook.owner_id)
