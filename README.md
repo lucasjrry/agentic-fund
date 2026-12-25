@@ -35,7 +35,7 @@ See `ARCHITECTURE.md` for the system model and `AGENTS.md` for operating rules.
 
 V1 Foundation. Paper trading only.
 
-Current ticket, sprint backlog, locked V1 decisions, and deferred work live in [`STATUS.md`](STATUS.md). After `S0-02`, the next coding ticket is `S1-01` (deterministic RiskEngine). Shared Pydantic contracts live in `src/schemas/`.
+Current ticket, sprint backlog, locked V1 decisions, and deferred work live in [`STATUS.md`](STATUS.md). Shared Pydantic contracts live in `src/schemas/`.
 
 ## Getting Started
 
