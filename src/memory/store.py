@@ -277,6 +277,11 @@ class SqliteStore:
             LifecycleTicket,
         )
 
+    def list_lifecycle_tickets(self, fund_id: UUID, owner_id: str) -> list[LifecycleTicket]:
+        return self._list_scoped_payloads(
+            "lifecycle_tickets", fund_id, owner_id, LifecycleTicket, "ticket_id"
+        )
+
     def append_ledger_event(self, event: LedgerEvent) -> LedgerEvent:
         self._require_matching_fund(event.fund_id, event.owner_id)
         if event.event_type == LedgerEventType.FILL:

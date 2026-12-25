@@ -1,17 +1,11 @@
 # Project Status — `agentic-fund`
 
-**Phase:** V1 Foundation — Data, Risk Engine & Ledger Core
-**Current Ticket:** `S1-04` (workspace-level risk check for shared Alpaca Paper account)
+**Phase:** V1 Foundation — Execution, Starter Agents, Learning & Autonomy
+**Current Ticket:** `S2-01` (`BrokerAdapter` protocol + mock/Alpaca Paper adapter)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
 ## Sprint Backlog (Vertical Slices)
-
-### Sprint 1: Data, Risk Engine & Ledger Core
-- [x] **S1-01:** Deterministic fund-level `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, the daily drawdown kill-switch, and pytest coverage.
-- [x] **S1-02:** SQLite repository (`src/memory/store.py`) with `fund_id`/`owner_id` scoping for funds, agents, tickets, immutable `ledger_events`, derived positions, `thesis_journal`, and `pm_feedback`, plus ledger-derived cash/TWR calculation helpers.
-- [x] **S1-03:** Swappable `MarketDataProvider` in `src/data/` (`get_bars()`, `get_snapshot()`, `get_news()`, `get_earnings()`). V1 sources: Alpaca Basic (historical OHLCV + IEX snapshots; SIP is 15-min delayed) and Finnhub free (company news + earnings dates). Local DuckDB/Parquet cache with staleness checks so agents share one fetch per cycle.
-- [ ] **S1-04:** Workspace-level risk check across funds sharing one Alpaca Paper account: block conflicting/wash orders on the same ticker and reject tickets that would exceed real buying power. Accept a supplied account snapshot (mock in tests). Pytest coverage on top of the fund-level `RiskEngine`.
 
 ### Sprint 2: Execution, 2 Starter Agents, Learning & Autonomy
 - [ ] **S2-01:** `BrokerAdapter` protocol (`account_id` for future multi-user support) + mock/Alpaca Paper adapter (`src/execution/alpaca_adapter.py`) with `client_order_id` idempotency and broker-side stop-loss/bracket orders.
@@ -27,9 +21,12 @@
 ## Locked V1 Decisions
 - Hierarchy: `Workspace (owner_id)` → `Fund (fund_id: FundConfig)` → `{Agent Org Chart, Immutable Capital Ledger, Positions & ThesisJournal, Decision Pipeline}`. Every table and schema carries `fund_id` and `owner_id`.
 - Multiple V1 funds share one Alpaca Paper account via virtual sub-ledgers. Workspace risk blocks cross-fund wash/conflict orders and shared buying-power breaches.
+- S1-04 conflict rule: opposite-side size-changing activity on the same ticker is vetoed, including another desk on the same fund. Same-side stacking is allowed and gated only by shared buying power. Held positions without a working order are not a conflict.
+- S1-04 in-flight set: `pending_risk`, `pending_pm`, and `approved` tickets count, plus supplied open broker orders. `rejected`, `snoozed`, `cancelled`, and `executed` do not.
+- S1-04 account snapshot requires `cash`, `buying_power`, and `open_orders`. Buys consume `buying_power` after reserved in-flight buys. Pending sells do not free buying power.
 - Stack: Python 3.11+, `uv`, `ruff`, `pytest`, FastAPI, uvicorn, Pydantic v2, SQLite (state, ledger, tickets, positions, feedback), DuckDB/Parquet (market bars and analytics), Alpaca Paper API (`alpaca-py`), Next.js/React/TypeScript/Tailwind (`web/`).
 - Agents never hold broker keys or call execution APIs. All orders go through `src/execution/BrokerAdapter` with `account_id`.
-- Every `TradeTicket` and `LifecycleTicket` passes deterministic `RiskEngine` (`src/firm/risk_engine.py`) before the blotter or execution.
+- Every `TradeTicket` and `LifecycleTicket` passes deterministic `RiskEngine` (`src/firm/risk_engine.py`) and, on the shared paper account, the workspace wrappers before the blotter or execution.
 - Never execute LLM-generated code at runtime.
 - Cash, cost basis, P&L, and TWR are derived only from append-only `ledger_events` (`DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`). Never mutate cash or position balances directly.
 - Orders carry `client_order_id` idempotency keys and support broker-side stop-loss/bracket orders.
@@ -52,19 +49,25 @@
 - `snapshot_marks()` returns `Decimal` prices that later tickets can pass into risk snapshots and TWR.
 - Tests stay offline. Live keys are optional and documented in `.env.example`.
 
+## S1-04 Implementation Notes
+- Fund-level `evaluate_trade` / `evaluate_lifecycle` stay unchanged. Callers that share the paper account should use `evaluate_trade_workspace` / `evaluate_lifecycle_workspace`.
+- The wrapper runs the fund gate first. A fund `Veto` short-circuits. A fund `Resize` is re-checked at the resized quantity, and the tighter workspace result wins.
+- `HOLD` and `ADJUST_STOP` skip conflict and buying-power math after the fund check; they still verify workspace identity.
+- Opposite-side conflicts and buying-power reservations include in-flight trade tickets, lifecycle `ADD` / `TRIM` / `CLOSE`, and supplied open orders. The ticket under evaluation is excluded by `ticket_id`.
+- Account snapshots are caller-supplied. S1-04 does not call `BrokerAdapter`. Until S2-01, callers must not list the same reservation as both a ticket and an open order.
+- `build_workspace_snapshot()` collects tickets across every fund for an `owner_id`. `SqliteStore.list_lifecycle_tickets()` was added for that assembly.
+- Tests stay offline and use a mock account snapshot.
+
 ## Next Steps
-1. **S1-04:** Implement workspace-level risk on top of the fund-level `RiskEngine`. Use a supplied account snapshot so tests do not need `BrokerAdapter` yet.
-2. **S2-01:** Add `BrokerAdapter` with mock + Alpaca Paper, `client_order_id`, and bracket/stop orders. After this lands, workspace buying-power checks can read a live paper-account snapshot.
-3. **S2-02:** Build the Analyst → AI PM → Risk Officer pipeline and the two V1 desks. Ground every numeric claim in `src/data/` tool output and attach `decision_trace` + `dedup_key`. The `research_analyst` should also retain a high-level `MarketOutlook`; do not build a separate outlook service.
-4. **S2-03:** Retrieve `PMFeedback` and closed-trade `ThesisJournal` lessons on later runs. No fine-tuning.
-5. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`.
-6. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
-7. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks. Do not block S1-04 on that wiring.
-8. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`. Defer that work to `S2-02`. Do not block S1-04.
+1. **S2-01:** Add `BrokerAdapter` with mock + Alpaca Paper, `client_order_id`, and bracket/stop orders. After this lands, workspace buying-power checks can read a live paper-account snapshot.
+2. **S2-02:** Build the Analyst → AI PM → Risk Officer pipeline and the two V1 desks. Ground every numeric claim in `src/data/` tool output and attach `decision_trace` + `dedup_key`. The `research_analyst` should also retain a high-level `MarketOutlook`; do not build a separate outlook service. Tickets that share the paper account must pass the workspace wrappers after the fund-level `RiskEngine`.
+3. **S2-03:** Retrieve `PMFeedback` and closed-trade `ThesisJournal` lessons on later runs. No fine-tuning.
+4. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`.
+5. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
+6. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
+7. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`. Defer that work to `S2-02`.
 
 ## Open Questions
-- **S1-04 wash/conflict definition:** Does a conflict mean opposite-side orders on the same ticker across funds, same-side stacking that breaches shared buying power, or both? Should pending blotter tickets count, or only approved/open orders?
-- **S1-04 buying-power inputs:** Which account snapshot fields are required before `BrokerAdapter` exists (`cash`, `buying_power`, open orders)?
 - **Mark source for TWR and risk:** Prefer IEX snapshot last trade, delayed SIP daily close, or let the caller choose per use case?
 - **S2-01 missing keys:** If Alpaca paper keys are absent, should local runs default to the mock adapter automatically?
 - **S2-02 model routing:** Which LLM vendor and model IDs should V1 use for pitches vs routine `HOLD` checks?
@@ -102,6 +105,12 @@
 - Yahoo Finance / `yfinance` as a fundamentals or price source. No official API; terms restrict automated collection.
 
 ## Completed Sprints
+
+### Sprint 1: Data, Risk Engine & Ledger Core
+- [x] **S1-01:** Deterministic fund-level `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, the daily drawdown kill-switch, and pytest coverage.
+- [x] **S1-02:** SQLite repository (`src/memory/store.py`) with `fund_id`/`owner_id` scoping for funds, agents, tickets, immutable `ledger_events`, derived positions, `thesis_journal`, and `pm_feedback`, plus ledger-derived cash/TWR calculation helpers.
+- [x] **S1-03:** Swappable `MarketDataProvider` in `src/data/` (`get_bars()`, `get_snapshot()`, `get_news()`, `get_earnings()`). V1 sources: Alpaca Basic (historical OHLCV + IEX snapshots; SIP is 15-min delayed) and Finnhub free (company news + earnings dates). Local DuckDB/Parquet cache with staleness checks so agents share one fetch per cycle.
+- [x] **S1-04:** Workspace-level risk check across funds sharing one Alpaca Paper account: block conflicting/wash orders on the same ticker and reject tickets that would exceed real buying power. Accept a supplied account snapshot (mock in tests). Pytest coverage on top of the fund-level `RiskEngine`.
 
 ### Sprint 0: Skeleton & Contracts
 - [x] **S0-01:** Initialize `pyproject.toml` via `uv` (`fastapi`, `uvicorn`, `pydantic>=2`, `duckdb`, `pytest`, `ruff`), `src/` and `tests/` layout, `/health` endpoint.
