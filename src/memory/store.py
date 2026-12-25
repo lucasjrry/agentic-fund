@@ -12,6 +12,7 @@ from src.memory.ledger import cash_balance, derive_positions, replay_ledger
 from src.schemas.desk import AgentDeskConfig
 from src.schemas.fund import FundConfig
 from src.schemas.ledger import LedgerEvent, LedgerEventType
+from src.schemas.outlook import MarketOutlook
 from src.schemas.portfolio import PMFeedback, Position, ThesisJournal
 from src.schemas.research import ResearchMemo
 from src.schemas.tickets import LifecycleTicket, TradeTicket
@@ -76,6 +77,14 @@ CREATE TABLE IF NOT EXISTS pm_feedback (
     fund_id TEXT NOT NULL,
     owner_id TEXT NOT NULL,
     payload TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS market_outlooks (
+    fund_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (fund_id, agent_id)
 );
 
 CREATE TRIGGER IF NOT EXISTS ledger_events_no_update
@@ -400,6 +409,45 @@ class SqliteStore:
         return self._list_scoped_payloads(
             "pm_feedback", fund_id, owner_id, PMFeedback, "feedback_id"
         )
+
+    def save_market_outlook(self, outlook: MarketOutlook) -> MarketOutlook:
+        self._require_matching_fund(outlook.fund_id, outlook.owner_id)
+        self._require_agent(outlook.fund_id, outlook.owner_id, outlook.agent_id)
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO market_outlooks (fund_id, owner_id, agent_id, payload)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(fund_id, agent_id) DO UPDATE SET
+                    owner_id = excluded.owner_id,
+                    payload = excluded.payload
+                """,
+                (
+                    str(outlook.fund_id),
+                    outlook.owner_id,
+                    str(outlook.agent_id),
+                    _dump(outlook),
+                ),
+            )
+        return outlook
+
+    def get_market_outlook(
+        self,
+        fund_id: UUID,
+        owner_id: str,
+        agent_id: UUID,
+    ) -> MarketOutlook | None:
+        self._require_fund_scope(fund_id, owner_id)
+        row = self._conn.execute(
+            """
+            SELECT payload FROM market_outlooks
+            WHERE fund_id = ? AND owner_id = ? AND agent_id = ?
+            """,
+            (str(fund_id), owner_id, str(agent_id)),
+        ).fetchone()
+        if row is None:
+            return None
+        return MarketOutlook.model_validate_json(row["payload"])
 
     def _insert_ledger_event(self, event: LedgerEvent) -> None:
         try:

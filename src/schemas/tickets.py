@@ -50,6 +50,56 @@ class RiskCheckResult(SchemaModel):
         return self
 
 
+class DecisionTraceStep(StrEnum):
+    DATA_PULLED = "Data Pulled"
+    BULL_CASE = "Bull Case"
+    BEAR_CASE = "Bear Case"
+    AI_PM_SYNTHESIS = "AI PM Synthesis"
+    RISK_OFFICER_CHECK = "Risk Officer Check"
+    PM_ACTION = "PM Action"
+
+
+REQUIRED_TRACE_STEPS = (
+    DecisionTraceStep.DATA_PULLED,
+    DecisionTraceStep.BULL_CASE,
+    DecisionTraceStep.BEAR_CASE,
+    DecisionTraceStep.AI_PM_SYNTHESIS,
+    DecisionTraceStep.RISK_OFFICER_CHECK,
+    DecisionTraceStep.PM_ACTION,
+)
+
+
+class DecisionTraceEntry(SchemaModel):
+    step: DecisionTraceStep
+    detail: str = Field(min_length=1)
+
+
+def pending_decision_trace(
+    *,
+    data_pulled: str = "Tool outputs cited on the ticket",
+    bull_case: str = "Bull case recorded on the ticket",
+    bear_case: str = "Bear case recorded on the ticket",
+    synthesis: str = "AI PM synthesis recorded on the ticket",
+    risk_check: str = "Risk officer check pending",
+    pm_action: str = "Awaiting PM approval",
+) -> list[DecisionTraceEntry]:
+    return [
+        DecisionTraceEntry(step=DecisionTraceStep.DATA_PULLED, detail=data_pulled),
+        DecisionTraceEntry(step=DecisionTraceStep.BULL_CASE, detail=bull_case),
+        DecisionTraceEntry(step=DecisionTraceStep.BEAR_CASE, detail=bear_case),
+        DecisionTraceEntry(step=DecisionTraceStep.AI_PM_SYNTHESIS, detail=synthesis),
+        DecisionTraceEntry(step=DecisionTraceStep.RISK_OFFICER_CHECK, detail=risk_check),
+        DecisionTraceEntry(step=DecisionTraceStep.PM_ACTION, detail=pm_action),
+    ]
+
+
+def require_decision_trace(trace: list[DecisionTraceEntry]) -> list[DecisionTraceEntry]:
+    steps = tuple(entry.step for entry in trace)
+    if steps != REQUIRED_TRACE_STEPS:
+        raise ValueError("decision_trace must follow the required pipeline order")
+    return trace
+
+
 class TradeTicket(SchemaModel):
     ticket_id: UUID = Field(default_factory=new_id)
     fund_id: UUID
@@ -70,9 +120,16 @@ class TradeTicket(SchemaModel):
     portfolio_impact: str = Field(min_length=1)
     confidence: Decimal = Field(ge=0, le=1)
     cited_tools: list[ToolCitation] = Field(min_length=1)
+    decision_trace: list[DecisionTraceEntry] = Field(min_length=6)
+    dedup_key: str = Field(min_length=1)
     risk_check: RiskCheckResult | None = None
     status: TicketStatus = TicketStatus.PENDING_RISK
     created_at: AwareDatetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="after")
+    def validate_decision_trace(self) -> "TradeTicket":
+        require_decision_trace(self.decision_trace)
+        return self
 
 
 class LifecycleTicket(SchemaModel):
@@ -86,6 +143,8 @@ class LifecycleTicket(SchemaModel):
     new_stop: Decimal | None = Field(default=None, gt=0)
     thesis_review: str = Field(min_length=1)
     cited_tools: list[ToolCitation] = Field(min_length=1)
+    decision_trace: list[DecisionTraceEntry] = Field(min_length=6)
+    dedup_key: str = Field(min_length=1)
     risk_check: RiskCheckResult | None = None
     status: TicketStatus = TicketStatus.PENDING_RISK
     created_at: AwareDatetime = Field(default_factory=utc_now)
@@ -96,4 +155,5 @@ class LifecycleTicket(SchemaModel):
             raise ValueError(f"{self.action} requires quantity")
         if self.action == LifecycleAction.ADJUST_STOP and self.new_stop is None:
             raise ValueError("ADJUST_STOP requires new_stop")
+        require_decision_trace(self.decision_trace)
         return self

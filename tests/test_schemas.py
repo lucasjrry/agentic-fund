@@ -13,6 +13,7 @@ from src.schemas import (
     LedgerEventType,
     LifecycleAction,
     LifecycleTicket,
+    MarketOutlook,
     PMAction,
     PMFeedback,
     PMMode,
@@ -20,11 +21,13 @@ from src.schemas import (
     ResearchMemo,
     RiskCheckResult,
     RiskDecision,
+    TapeState,
     ThesisJournal,
     TicketStatus,
     ToolCitation,
     TradeSide,
     TradeTicket,
+    pending_decision_trace,
 )
 from src.schemas.common import V1_OWNER_ID
 from src.schemas.desk import HoldingHorizon
@@ -109,6 +112,8 @@ def _trade(fund_id, agent_id, memo_id, **overrides: object) -> TradeTicket:
         "portfolio_impact": "Adds 8% gross exposure in US equities",
         "confidence": Decimal("0.62"),
         "cited_tools": [_citation()],
+        "decision_trace": pending_decision_trace(),
+        "dedup_key": "test:AAPL:buy",
     }
     payload.update(overrides)
     return TradeTicket.model_validate(payload)
@@ -126,6 +131,8 @@ def test_valid_models_construct() -> None:
         action=LifecycleAction.HOLD,
         thesis_review="Thesis remains intact after the latest close",
         cited_tools=[_citation()],
+        decision_trace=pending_decision_trace(),
+        dedup_key="test:AAPL:HOLD",
     )
     risk = RiskCheckResult(
         decision=RiskDecision.APPROVE,
@@ -252,6 +259,8 @@ def test_lifecycle_ticket_action_rules() -> None:
         "ticker": "AAPL",
         "thesis_review": "Need to resize or update the stop",
         "cited_tools": [_citation()],
+        "decision_trace": pending_decision_trace(),
+        "dedup_key": "test:AAPL:lifecycle",
     }
 
     with pytest.raises(ValidationError):
@@ -368,6 +377,44 @@ def test_ledger_event_is_immutable() -> None:
         event.cash_amount = Decimal("1")
 
 
+def test_ticket_requires_decision_trace_and_dedup_key() -> None:
+    fund = _fund()
+    desk = _desk(fund.fund_id)
+    memo = _memo(fund.fund_id, desk.agent_id)
+    payload = _trade(fund.fund_id, desk.agent_id, memo.memo_id).model_dump()
+    payload.pop("decision_trace")
+    with pytest.raises(ValidationError):
+        TradeTicket.model_validate(payload)
+    payload = _trade(fund.fund_id, desk.agent_id, memo.memo_id).model_dump()
+    payload["dedup_key"] = ""
+    with pytest.raises(ValidationError):
+        TradeTicket.model_validate(payload)
+
+
+def test_market_outlook_requires_citations_and_uppercases_watchlist() -> None:
+    fund = _fund()
+    desk = _desk(fund.fund_id)
+    outlook = MarketOutlook(
+        fund_id=fund.fund_id,
+        agent_id=desk.agent_id,
+        tape=TapeState.MIXED,
+        relative_strength_notes="SPY is mixed versus QQQ on daily bars",
+        watchlist=["spy", "qqq"],
+        cited_tools=[_citation()],
+        changed_since_last="Initial outlook",
+    )
+    assert outlook.watchlist == ["SPY", "QQQ"]
+    with pytest.raises(ValidationError):
+        MarketOutlook(
+            fund_id=fund.fund_id,
+            agent_id=desk.agent_id,
+            tape=TapeState.MIXED,
+            relative_strength_notes="Missing citations",
+            cited_tools=[],
+            changed_since_last="Initial outlook",
+        )
+
+
 def test_default_autonomy_tier() -> None:
     fund = _fund()
     assert fund.autonomy_tier == AutonomyTier.TIER_1_FULL_APPROVAL
@@ -386,3 +433,12 @@ def test_pm_mode_does_not_change_ticket_or_memo_shape(pm_mode: PMMode) -> None:
     assert "bull_case" in trade.model_dump()
     assert "bear_case" in trade.model_dump()
     assert "invalidation" in trade.model_dump()
+    assert trade.dedup_key
+    assert [entry.step.value for entry in trade.decision_trace] == [
+        "Data Pulled",
+        "Bull Case",
+        "Bear Case",
+        "AI PM Synthesis",
+        "Risk Officer Check",
+        "PM Action",
+    ]
