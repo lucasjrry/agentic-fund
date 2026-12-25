@@ -5,15 +5,16 @@ description = "Multi-fund, human-in-the-loop AI trading platform"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "alpaca-py>=0.45.0",
     "duckdb",
     "fastapi",
+    "httpx>=0.29.0",
     "pydantic>=2",
     "uvicorn",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx",
     "pytest",
     "ruff",
 ]
