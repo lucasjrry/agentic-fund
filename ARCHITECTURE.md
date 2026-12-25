@@ -17,8 +17,9 @@ Workspace (owner_id; V1 defaults to a single user)
 
 - Every database table and domain object carries `fund_id` and `owner_id` so the system can scale to multi-user without schema rewrites.
 - V1 `owner_id` is a defaulted constant for the single operator. `Workspace` is implicit in V1; `FundConfig` is the first persisted container.
-- On launch, the app supports **Create New Fund**: `name`, `logo_url` (or icon identifier), initial deposit amount, `target_return_pct`, strategy mandate/thesis, risk limits, `autonomy_tier`, and `pm_mode`.
+- On launch, the app supports **Create New Fund**: `name`, `logo_url` (or icon identifier), initial deposit amount, `target_return_pct`, strategy mandate/thesis, risk limits, `autonomy_tier`, and `pm_mode`. The Create Fund Wizard offers 2–3 starter blueprints for cold-start onboarding.
 - Multiple V1 funds may share one Alpaca Paper account. Isolation is via **virtual sub-ledgers** in SQLite/DuckDB so each fund's cash, positions, and returns stay independent.
+- A **workspace-level risk check** prevents funds on the shared paper account from issuing conflicting/wash orders on the same ticker or exceeding real buying power.
 
 ### `FundConfig` (per fund)
 
@@ -47,7 +48,18 @@ The deterministic `RiskEngine` (`src/firm/risk_engine.py`) is the hard gate. The
 - Risk appetite: `1-5`
 - Virtual sub-book budget (`%` of fund capital)
 - Free-text mandate
-- Concrete V1 desks: `core_rebalancer.py`, `equities_swing.py`
+- Per-desk `run_policy`: `session_only` (runs only while the app/desk session is active) or `always_on` (scheduled background cycles such as pre-market briefing and post-close `LifecycleReview`)
+- Concrete V1 desks only: `core_rebalancer.py` (drift + inverse-vol), `equities_swing.py` (tool-grounded pitches and lifecycle reviews)
+
+## 2.1 Market Data Layer (`$0/mo` V1)
+
+Agents never guess prices or news. A swappable `MarketDataProvider` in `src/data/` exposes `get_bars()`, `get_snapshot()`, and `get_news()`.
+
+- **Alpaca Basic (Free):** historical OHLCV bars and IEX real-time snapshots (SIP is 15-min delayed).
+- **Finnhub (Free):** company news and earnings dates.
+- Local **DuckDB / Parquet cache** with staleness checks so multiple agents do not redundantly hit external APIs on the same cycle.
+
+Paid upgrades (Alpaca Algo Trader Plus, real-time SIP, OPRA) stay out of V1.
 
 ## 3. Decision Pipeline & Ticket Loops
 
@@ -56,6 +68,7 @@ Pipeline order: **Research Analyst → AI PM → Risk Officer / RiskEngine → a
 - **Pitch Queue (Entry):** Analysts emit `ResearchMemo`s. The AI PM proposes new trades via `TradeTicket` (ticker, side, size, target entry, stop-loss, take-profit, horizon, thesis, bull/bear/invalidation, portfolio impact, confidence, cited tool outputs, risk checks).
   - PM actions: `APPROVE`, `RESIZE_AND_APPROVE`, `SNOOZE`, `REJECT` (optional note logged to `PMFeedback`).
 - **Position Review Queue (Lifecycle):** Open positions belong to their owning agent/fund and carry a `ThesisJournal`. Scheduled reviews compare live price/news against the original entry thesis and emit `LifecycleTicket` actions: `HOLD` (silent log), `TRIM`, `ADD`, `ADJUST_STOP`, or `CLOSE`.
+- Every ticket includes a `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown so desks do not spam the blotter.
 
 Orchestration is a stateful pause/resume graph (LangGraph or an equivalent explicit state machine). Human approval is a checkpoint **before** `execute_order`.
 
@@ -70,6 +83,15 @@ Each `FundConfig` carries an `autonomy_tier`:
 | `tier_3_full_autonomy` | Once Analyst → AI PM → deterministic `RiskEngine` all pass, orders route straight to `execution/` and log to the ledger for post-trade review. |
 
 Autonomy never bypasses the RiskEngine, kill-switch, paper-only default, or append-only ledger.
+
+Each desk also carries a `run_policy`:
+
+| Policy | Behavior |
+| --- | --- |
+| `session_only` | Runs only while the app/desk session is active; pauses on exit. |
+| `always_on` | Runs scheduled background cycles even when the UI is closed. |
+
+On **Close Session / Exit**, the UI groups desks into *Stopping on exit* vs *Will keep running in background*, and the browser shows a `beforeunload` warning when any `session_only` desk is active.
 
 ## 5. Deposits, Target Returns & Immutable Ledger
 
@@ -90,6 +112,12 @@ Event types: `DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`.
 3. **Model Routing.** Reserve stronger reasoning models for trade pitches, thesis synthesis, and post-mortems. Use faster/cheaper models for routine `HOLD` checks and news triage.
 4. **Closed-Loop Memory.** Store closed-trade outcomes and human `PMFeedback` (rejections, resizes, reasons) scoped to `fund_id` / `agent_id`, and retrieve relevant past lessons on future runs.
 
+Agent learning is three-layer with **no fine-tuning**:
+
+1. **Archetype (hard-coded):** deterministic toolset and math.
+2. **Mandate & sliders (user-tuned):** risk tier, horizon, universe, budget %, free-text mandate.
+3. **Closed-loop feedback memory:** `PMFeedback` and closed-trade `ThesisJournal` post-mortems retrieved as context on later runs.
+
 ## 7. Skill-Level Presentation Layer (`pm_mode`)
 
 `pm_mode` is a pure presentation layer over identical underlying schemas:
@@ -104,7 +132,8 @@ Event types: `DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`.
 - The `BrokerAdapter` protocol includes `account_id` / `user_id` for future multi-user OAuth / Broker API extensibility.
 - Every ticket must pass the deterministic `RiskEngine` before reaching the blotter or `execution/`.
 - Never execute LLM-generated Python at runtime.
-- Paper-first: Alpaca Paper API default, idempotency keys required, kill-switch enforced.
+- Paper-first: Alpaca Paper API default, `client_order_id` idempotency keys required, broker-side stop-loss/bracket orders supported, kill-switch enforced.
+- Workspace-level risk sits above fund-level `RiskEngine` when multiple virtual funds share one paper account.
 
 ## 9. Target Directory Layout
 
@@ -121,7 +150,8 @@ Event types: `DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`.
 │   │   ├── tickets.py             # TradeTicket, LifecycleTicket, RiskCheckResult
 │   │   ├── ledger.py              # LedgerEvent
 │   │   └── portfolio.py           # Position, ThesisJournal, PMFeedback
-│   ├── firm/                      # RiskEngine, exposure aggregator, kill-switch
+│   ├── data/                      # MarketDataProvider, Alpaca Basic, Finnhub, DuckDB/Parquet cache
+│   ├── firm/                      # RiskEngine, workspace risk, exposure aggregator, kill-switch
 │   ├── desks/                     # Base agent interfaces + concrete fund desks
 │   │   ├── base.py                # Research Analyst → AI PM → Risk Officer
 │   │   ├── core_rebalancer.py
@@ -136,8 +166,8 @@ Event types: `DEPOSIT`, `WITHDRAWAL`, `FILL`, `FEE`, `DIVIDEND`.
 
 Frontend views (`web/`):
 
-1. Fund Selector / Create Fund Wizard
-2. Blotter (Home)
-3. Fund Org Chart & Autonomy Settings
+1. Fund Selector / Create Fund Wizard (2–3 starter blueprints)
+2. Blotter (Global + Per-Fund, urgency-grouped, Decision Trace drawer)
+3. Fund Org Chart & Autonomy / `run_policy` Settings
 4. Ledger & Performance (TWR vs. Target)
 5. Positions & Thesis Journal
