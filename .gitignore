@@ -20,6 +20,9 @@ dist/
 build/
 *.egg-info/
 
+# Local market-data cache
+/data/
+
 # Editors / OS
 .idea/
 .vscode/

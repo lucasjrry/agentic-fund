@@ -50,4 +50,6 @@ uv run uvicorn src.api.main:app --reload
 
 Then open `GET /health`. It returns `{"status":"ok","service":"agentic-fund"}`.
 
+Market-data tests run offline with the mock provider. Live Alpaca Basic + Finnhub fetches need the keys in [`.env.example`](.env.example). Copy that file to `.env` for local use; never commit secrets. Agents still never hold broker keys or call execution APIs.
+
 Live trading is disabled by default. V1 uses Alpaca Paper (or a mock adapter). Do not configure live broker keys.

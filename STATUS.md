@@ -1,7 +1,7 @@
 # Project Status — `agentic-fund`
 
 **Phase:** V1 Foundation — Data, Risk Engine & Ledger Core
-**Current Ticket:** `S1-03` (`MarketDataProvider`, free V1 sources, DuckDB/Parquet cache)
+**Current Ticket:** `S1-04` (workspace-level risk check for shared Alpaca Paper account)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
@@ -10,7 +10,7 @@
 ### Sprint 1: Data, Risk Engine & Ledger Core
 - [x] **S1-01:** Deterministic fund-level `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, the daily drawdown kill-switch, and pytest coverage.
 - [x] **S1-02:** SQLite repository (`src/memory/store.py`) with `fund_id`/`owner_id` scoping for funds, agents, tickets, immutable `ledger_events`, derived positions, `thesis_journal`, and `pm_feedback`, plus ledger-derived cash/TWR calculation helpers.
-- [ ] **S1-03:** Swappable `MarketDataProvider` in `src/data/` (`get_bars()`, `get_snapshot()`, `get_news()`). V1 sources: Alpaca Basic (historical OHLCV + IEX snapshots; SIP is 15-min delayed) and Finnhub free (company news + earnings dates). Local DuckDB/Parquet cache with staleness checks so agents share one fetch per cycle.
+- [x] **S1-03:** Swappable `MarketDataProvider` in `src/data/` (`get_bars()`, `get_snapshot()`, `get_news()`, `get_earnings()`). V1 sources: Alpaca Basic (historical OHLCV + IEX snapshots; SIP is 15-min delayed) and Finnhub free (company news + earnings dates). Local DuckDB/Parquet cache with staleness checks so agents share one fetch per cycle.
 - [ ] **S1-04:** Workspace-level risk check across funds sharing one Alpaca Paper account: block conflicting/wash orders on the same ticker and reject tickets that would exceed real buying power. Accept a supplied account snapshot (mock in tests). Pytest coverage on top of the fund-level `RiskEngine`.
 
 ### Sprint 2: Execution, 2 Starter Agents, Learning & Autonomy
@@ -40,6 +40,34 @@
 - `pm_mode` is presentation-only over identical schemas.
 - FILL events carry `agent_id` and `side`; positions are derived on read, with no positions table.
 - TWR and unrealized P&L use caller-supplied marks.
+
+## S1-03 Implementation Notes
+- `MarketDataProvider` lives in `src/data/`. Desks should import the cached composite, not Alpaca or Finnhub directly.
+- `get_earnings()` was added beside the three methods named in the original ticket so earnings dates stay a first-class tool output.
+- Cache is scoped by `owner_id`, not `fund_id`. Market prices are shared facts across funds in the same workspace.
+- Bars use SIP when `end` is at least 15 minutes old; otherwise IEX. Snapshots always use IEX on Alpaca Basic.
+- Default TTLs: snapshots 60s, intraday bars 5m, daily bars 12h, news 15m, earnings 6h.
+- `snapshot_marks()` returns `Decimal` prices that later tickets can pass into risk snapshots and TWR.
+- Tests stay offline. Live keys are optional and documented in `.env.example`.
+
+## Next Steps
+1. **S1-04:** Implement workspace-level risk on top of the fund-level `RiskEngine`. Use a supplied account snapshot so tests do not need `BrokerAdapter` yet.
+2. **S2-01:** Add `BrokerAdapter` with mock + Alpaca Paper, `client_order_id`, and bracket/stop orders. After this lands, workspace buying-power checks can read a live paper-account snapshot.
+3. **S2-02:** Build the Analyst → AI PM → Risk Officer pipeline and the two V1 desks. Ground every numeric claim in `src/data/` tool output and attach `decision_trace` + `dedup_key`.
+4. **S2-03:** Retrieve `PMFeedback` and closed-trade `ThesisJournal` lessons on later runs. No fine-tuning.
+5. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`.
+6. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
+7. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks. Do not block S1-04 on that wiring.
+
+## Open Questions
+- **S1-04 wash/conflict definition:** Does a conflict mean opposite-side orders on the same ticker across funds, same-side stacking that breaches shared buying power, or both? Should pending blotter tickets count, or only approved/open orders?
+- **S1-04 buying-power inputs:** Which account snapshot fields are required before `BrokerAdapter` exists (`cash`, `buying_power`, open orders)?
+- **Mark source for TWR and risk:** Prefer IEX snapshot last trade, delayed SIP daily close, or let the caller choose per use case?
+- **S2-01 missing keys:** If Alpaca paper keys are absent, should local runs default to the mock adapter automatically?
+- **S2-02 model routing:** Which LLM vendor and model IDs should V1 use for pitches vs routine `HOLD` checks?
+- **Finnhub free window:** Is ~1 month of earnings history enough for `equities_swing`, or should S2-02 restrict earnings lookback to that window?
+- **Vendor retries:** Should S2-02 add retry/backoff for Alpaca 200/min and Finnhub 60/min limits, or keep S1-03 fail-fast behavior?
+- **Live smoke test:** Who will supply local Alpaca paper + Finnhub keys for an optional non-CI smoke test of the live adapters?
 
 ## Deferred / Future Phases
 

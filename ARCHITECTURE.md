@@ -53,7 +53,7 @@ The deterministic `RiskEngine` (`src/firm/risk_engine.py`) is the hard gate. The
 
 ## 2.1 Market Data Layer (`$0/mo` V1)
 
-Agents never guess prices or news. A swappable `MarketDataProvider` in `src/data/` exposes `get_bars()`, `get_snapshot()`, and `get_news()`.
+Agents never guess prices or news. A swappable `MarketDataProvider` in `src/data/` exposes `get_bars()`, `get_snapshot()`, `get_news()`, and `get_earnings()`.
 
 - **Alpaca Basic (Free):** historical OHLCV bars and IEX real-time snapshots (SIP is 15-min delayed).
 - **Finnhub (Free):** company news and earnings dates.
