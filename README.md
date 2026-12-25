@@ -33,18 +33,21 @@ See `ARCHITECTURE.md` for the system model and `AGENTS.md` for operating rules.
 
 ## Project Status & Roadmap
 
-V1 Foundation, pre-code bootstrap. Paper trading only.
+V1 Foundation. Paper trading only.
 
-Current ticket, sprint backlog, locked V1 decisions, and deferred work live in [`STATUS.md`](STATUS.md). The next coding ticket after spec review is `S0-01` (repo skeleton, `uv` project, `/health`).
+Current ticket, sprint backlog, locked V1 decisions, and deferred work live in [`STATUS.md`](STATUS.md). After `S0-01`, the next coding ticket is `S0-02` (core Pydantic v2 schemas).
 
 ## Getting Started
 
-Application code is not in the repo yet. After `S0-01` lands, setup will look like:
+Requires Python 3.11+ and [`uv`](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
+uv run ruff check .
 uv run pytest
 uv run uvicorn src.api.main:app --reload
 ```
+
+Then open `GET /health`. It returns `{"status":"ok","service":"agentic-fund"}`.
 
 Live trading is disabled by default. V1 uses Alpaca Paper (or a mock adapter). Do not configure live broker keys.
