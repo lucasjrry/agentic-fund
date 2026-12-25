@@ -7,10 +7,6 @@
 
 ## Sprint Backlog (Vertical Slices)
 
-### Sprint 0: Skeleton & Contracts
-- [x] **S0-01:** Initialize `pyproject.toml` via `uv` (`fastapi`, `uvicorn`, `pydantic>=2`, `duckdb`, `pytest`, `ruff`), `src/` and `tests/` layout, `/health` endpoint.
-- [x] **S0-02:** Core Pydantic v2 schemas in `src/schemas/`: `FundConfig`, `AutonomyTier`, `PMMode`, `AgentDeskConfig`, `AgentRole`, `ResearchMemo`, `TradeTicket`, `LifecycleTicket`, `RiskCheckResult`, `LedgerEvent`, `Position`, `ThesisJournal`, `PMFeedback` + validation tests.
-
 ### Sprint 1: Risk Engine & Storage Core
 - [x] **S1-01:** Deterministic `RiskEngine` (`src/firm/risk_engine.py`) respecting `FundConfig` limits, the daily drawdown kill-switch, and pytest coverage.
 - [ ] **S1-02:** SQLite repository (`src/memory/store.py`) with `fund_id`/`owner_id` scoping for funds, agents, tickets, immutable `ledger_events`, positions, `thesis_journal`, and `pm_feedback`, plus ledger-derived cash/TWR calculation helpers.
@@ -38,3 +34,9 @@
 - Migrating local SQLite feedback store to Dockerized PostgreSQL + `pgvector` if needed (Phase 2+).
 - True multi-user workspaces, per-user broker OAuth, and distinct Alpaca accounts per owner (post-V1; schema already carries `owner_id` / `account_id`).
 - Reconciliation of virtual sub-ledgers against Alpaca Portfolio History (verification step after the ledger loop is stable).
+
+## Completed Sprints
+
+### Sprint 0: Skeleton & Contracts
+- [x] **S0-01:** Initialize `pyproject.toml` via `uv` (`fastapi`, `uvicorn`, `pydantic>=2`, `duckdb`, `pytest`, `ruff`), `src/` and `tests/` layout, `/health` endpoint.
+- [x] **S0-02:** Core Pydantic v2 schemas in `src/schemas/`: `FundConfig`, `AutonomyTier`, `PMMode`, `AgentDeskConfig`, `AgentRole`, `ResearchMemo`, `TradeTicket`, `LifecycleTicket`, `RiskCheckResult`, `LedgerEvent`, `Position`, `ThesisJournal`, `PMFeedback` + validation tests.
