@@ -1,7 +1,7 @@
 # Project Status — `agentic-fund`
 
 **Phase:** V1 Foundation — Execution, Starter Agents, Learning & Autonomy
-**Current Ticket:** `S2-05` (append-only market-data archive beside the TTL cache)
+**Current Ticket:** `S2-06` (structured memory mechanics on top of the S2-03 V1 loop)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
@@ -12,7 +12,7 @@
 - [x] **S2-02:** Base `research_analyst` → `portfolio_manager` → `risk_officer` pipeline (`src/desks/base.py`) with structured Bull/Bear debate. V1 desks only: `core_rebalancer` (drift + inverse-vol) and `equities_swing` (tool-grounded news/bars pitches + `HOLD` / `TRIM` / `ADD` / `ADJUST_STOP` / `CLOSE`). Every ticket carries `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
 - [x] **S2-03:** Basic closed-loop memory V1 (no fine-tuning). Give desks memory scoped to `(fund_id, agent_id)` so later Analyst (Bull/Bear) and AI PM runs retrieve past human PM actions and closed-trade outcomes as context. Write path: persist `PMFeedback` on approve/reject/resize and record closed-trade outcomes in `ThesisJournal` scoped by `fund_id`, `agent_id`, and `ticker`. Read path (`src/memory/feedback.py`): simple SQLite retrieval of recent feedback and closed-trade notes for `(fund_id, agent_id)`. Format retrieved lessons into a compact **"Past Lessons & PM Preferences"** block for both Analyst and AI PM prompts, and log injected lesson IDs in `decision_trace`. Archetype tools stay hard-coded; mandate and sliders stay user-tuned.
 - [x] **S2-04:** Autonomy router and pause/resume checkpointing for `tier_1_full_approval` (default), `tier_2_guardrailed_auto`, and `tier_3_full_autonomy`, plus per-desk `run_policy` (`session_only` | `always_on`) with scheduled background cycles (pre-market briefing, post-close `LifecycleReview`). Human approval remains a checkpoint before `execute_order`.
-- [ ] **S2-05:** Market-data retention archive in `src/data/`. Keep the existing DuckDB/Parquet TTL cache for live fetches. Add a separate append-only local history, scoped by `owner_id`, that merges daily bars by ticker/timeframe/timestamp and persists news and earnings as they are fetched. Desks and the `research_analyst` should be able to look back beyond vendor windows (especially Finnhub free earnings/news) for grounded trade choices. Do not treat the TTL cache as the archive. V1 retains the traded/watchlist universe; full-market 1-minute or tick history stays out of scope.
+- [x] **S2-05:** Market-data retention archive in `src/data/`. Keep the existing DuckDB/Parquet TTL cache for live fetches. Add a separate append-only local history, scoped by `owner_id`, that merges daily bars by ticker/timeframe/timestamp and persists news and earnings as they are fetched. Desks and the `research_analyst` should be able to look back beyond vendor windows (especially Finnhub free earnings/news) for grounded trade choices. Do not treat the TTL cache as the archive. V1 retains the traded/watchlist universe; full-market 1-minute or tick history stays out of scope.
 - [ ] **S2-06:** Structured memory mechanics (no fine-tuning), separate from the S2-03 V1 loop. Contrastive episodic memory: store wins as positive exemplars (approved tickets that closed profitably) and losses as negative exemplars (rejected/resized tickets or losing closed trades with reason/failure mode), and return a balanced slice on retrieval. Human preference distillation: add structured `(ticker, action, tag, reason)` metadata on `PMFeedback` and consolidate recurring rejection reasons into a concise per-desk **"PM Style Card"** (5–10 bullet preferences). Grounded reflection: on trade close, store a 1–2 sentence lesson anchored to the original `ThesisJournal` entry (entry thesis, invalidation, target vs realized P&L/outcome) with provenance (`ticket_id`, `ticker`, timestamp, outcome tag). Admission control and staleness decay: upgrade `src/memory/feedback.py` ranking to prefer exact `ticker` matches, then recent `reject`/`resize` feedback and closed-trade lessons; cap injected items (for example 5–8) and apply recency weighting so stale notes do not drown out live market data. Future `pgvector` semantic retrieval stays deferred to Phase 2+.
 
 ### Sprint 3: API & Fund OS UI
@@ -34,7 +34,7 @@
 - Orders carry `client_order_id` idempotency keys and support broker-side stop-loss/bracket orders.
 - If both Alpaca paper keys are absent, `broker_from_env()` falls back to the mock adapter. A single missing key is a config error. Live trading stays refused.
 - Market data V1 is $0/mo: Alpaca Basic + Finnhub, cached in DuckDB/Parquet with staleness checks.
-- The S1-03 cache is a freshness layer, not a history archive. S2-05 adds append-only local retention so desks can look back after vendor windows expire.
+- The S1-03 cache is a freshness layer, not a history archive. S2-05 keeps daily bars, news, and earnings indefinitely for fetched names in a separate owner-scoped archive.
 - Role (`research_analyst` → `portfolio_manager` → `risk_officer`) is separate from Specialty (product type, strategy style, horizon, risk tier 1–5, sub-book budget %, free-text mandate). V1 ships only `core_rebalancer` and `equities_swing`.
 - Current data supports US-listed equities and ETFs. V1 desks should propose `swing` (`equities_swing`) and `core` (`core_rebalancer`) trades. `tactical`/intraday is a poor fit until a later data upgrade. Details live in `ARCHITECTURE.md` §2.2.
 - High-level market state (`MarketOutlook`: tape, sector/industry tilts, watchlist) is owned by the `research_analyst`. Valuation claims need fundamentals. Details live in `ARCHITECTURE.md` §2.3–2.4.
@@ -81,7 +81,7 @@
 - Tickets now require `decision_trace` and `dedup_key`. A matching key inside the 24-hour cooldown is skipped.
 - `MarketOutlook` is persisted per `fund_id` / `agent_id`. Outlook proxies are `SPY`, `QQQ`, `IWM`, and sector ETFs. No valuation ratios.
 - After workspace risk, the autonomy router may leave a ticket at `pending_pm` or mark it `approved`. Vetoes are stored as `rejected`. Desks still do not call `BrokerAdapter` or write `FILL` events.
-- `equities_swing` earnings lookback is 31 days. Vendor calls stay fail-fast.
+- `equities_swing` research lookbacks are 365 days of daily bars, 90 days of news, and 365 days of earnings. Vendor calls stay fail-fast.
 - Tests stay offline with mock market data, the fake reasoner, and a supplied account snapshot.
 
 ## S2-03 Implementation Notes
@@ -103,13 +103,20 @@
 - Scheduling is callable-only. There is no background daemon, FastAPI blotter, or UI exit modal in this ticket.
 - Tests stay offline with `MockBrokerAdapter` and mock market data.
 
+## S2-05 Implementation Notes
+- `MarketDataArchive` lives beside the TTL cache under `data/market/archive/`. The cache catalog remains the freshness layer.
+- Successful daily-bar, news, and earnings fetches merge into the archive. Requested windows return the union of live/cache rows and archived history.
+- Daily bars merge by ticker/timeframe/timestamp. News merges by ticker plus URL, or ticker + headline + `published_at` when URL is empty. Earnings merge by ticker + `report_date`, and later fetches may fill actuals.
+- Snapshots and intraday bars stay cache-only. Retention is indefinite for names that have been fetched. There is no full-market backfill.
+- Research lookbacks are now 365 / 90 / 365 days. `core_rebalancer` still uses a 40-day bar window for 20-day inverse-vol.
+- Vendor errors stay fail-fast. Tests stay offline with mock providers.
+
 ## Next Steps
-1. **S2-05:** Add an append-only market-data archive beside the TTL cache so bars, news, and earnings remain available after vendor lookback windows expire.
-2. **S2-06:** Add structured memory mechanics on top of the S2-03 V1 loop: contrastive episodes, PM Style Cards, grounded close reflections, and admission/staleness control. Keep `pgvector` retrieval deferred.
-3. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
-4. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
-5. Workspace buying-power checks can now read `BrokerAdapter.get_account_snapshot()` instead of a hand-built account snapshot.
-6. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`.
+1. **S2-06:** Add structured memory mechanics on top of the S2-03 V1 loop: contrastive episodes, PM Style Cards, grounded close reflections, and admission/staleness control. Keep `pgvector` retrieval deferred.
+2. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
+3. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
+4. Workspace buying-power checks can now read `BrokerAdapter.get_account_snapshot()` instead of a hand-built account snapshot.
+5. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`.
 
 ## Open Questions
 - **Mark source for TWR and risk:** Prefer IEX snapshot last trade, delayed SIP daily close, or let the caller choose per use case?
@@ -118,7 +125,6 @@
 - **Live smoke test:** Who will supply local Alpaca paper + Finnhub keys for an optional non-CI smoke test of the live adapters?
 - **Fundamentals source:** Confirm whether Finnhub free Basic Financials (`/stock/metric`) is usable with our key. Prefer SEC EDGAR for as-reported statements either way.
 - **MarketOutlook cadence:** Refresh post-close only, or also pre-open? Keep this open until the research agent and desk scheduling are designed.
-- **S2-05 retention window:** Keep daily bars, news, and earnings indefinitely for the traded/watchlist universe, or cap history (for example 2–5 years of daily bars)? Snapshots stay on the TTL cache unless we later persist end-of-day marks.
 
 ## Deferred / Future Phases
 

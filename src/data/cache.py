@@ -12,6 +12,12 @@ from typing import TypeVar
 import duckdb
 from pydantic import TypeAdapter
 
+from src.data.archive import (
+    MarketDataArchive,
+    merge_bar_window,
+    merge_earnings_window,
+    merge_news_window,
+)
 from src.data.errors import MarketDataCacheError
 from src.data.models import Bar, BarTimeframe, EarningsEvent, NewsItem, Snapshot
 from src.schemas.common import utc_now
@@ -224,10 +230,12 @@ class CachedMarketDataProvider:
         inner: object,
         cache: MarketDataCache,
         *,
+        archive: MarketDataArchive | None = None,
         now_fn: Callable[[], datetime] = utc_now,
     ) -> None:
         self._inner = inner
         self._cache = cache
+        self._archive = archive
         self._now_fn = now_fn
         self._locks_guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
@@ -259,7 +267,12 @@ class CachedMarketDataProvider:
         def store(value: list[Bar], fetched_at: datetime) -> None:
             self._cache.put_bars(key, value, fetched_at)
 
-        return self._get_or_fetch(key, bars_ttl(tf), fetch, load, store)
+        bars = self._get_or_fetch(key, bars_ttl(tf), fetch, load, store)
+        if self._archive is None or tf != BarTimeframe.DAY_1:
+            return bars
+        self._archive.merge_bars(bars)
+        archived = self._archive.read_bars(ticker, start, end, tf)
+        return merge_bar_window(bars, archived, start, end)
 
     def get_snapshot(self, ticker: str) -> Snapshot:
         key = _cache_key("snapshot", self._cache.owner_id, ticker.strip().upper())
@@ -294,7 +307,12 @@ class CachedMarketDataProvider:
             payload = [item.model_dump(mode="json") for item in value]
             self._cache.put_payload(key, "news", payload, fetched_at)
 
-        return self._get_or_fetch(key, NEWS_TTL, fetch, load, store)
+        news = self._get_or_fetch(key, NEWS_TTL, fetch, load, store)
+        if self._archive is None:
+            return news
+        self._archive.merge_news(news)
+        archived = self._archive.read_news(ticker, start, end)
+        return merge_news_window(news, archived, start, end)
 
     def get_earnings(self, ticker: str, start: datetime, end: datetime) -> list[EarningsEvent]:
         key = _cache_key(
@@ -315,7 +333,12 @@ class CachedMarketDataProvider:
             payload = [item.model_dump(mode="json") for item in value]
             self._cache.put_payload(key, "earnings", payload, fetched_at)
 
-        return self._get_or_fetch(key, EARNINGS_TTL, fetch, load, store)
+        earnings = self._get_or_fetch(key, EARNINGS_TTL, fetch, load, store)
+        if self._archive is None:
+            return earnings
+        self._archive.merge_earnings(earnings)
+        archived = self._archive.read_earnings(ticker, start, end)
+        return merge_earnings_window(earnings, archived, start, end)
 
     def _get_or_fetch(
         self,
