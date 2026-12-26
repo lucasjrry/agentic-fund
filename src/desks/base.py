@@ -205,8 +205,13 @@ def apply_risk_and_persist(
     _assert_ticket_grounded(ticket)
     updated = _apply_risk_result(ticket, result, explanation)
     if isinstance(updated, TradeTicket):
-        return store.save_trade_ticket(updated)
-    return store.save_lifecycle_ticket(updated)
+        persisted = store.save_trade_ticket(updated)
+    else:
+        persisted = store.save_lifecycle_ticket(updated)
+    mark = context.marks.get(persisted.ticker, Decimal("0"))
+    from src.orchestration.autonomy import route_ticket
+
+    return route_ticket(store, persisted, mark=mark)
 
 
 def research_ticker(

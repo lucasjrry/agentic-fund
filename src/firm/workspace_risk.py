@@ -4,7 +4,7 @@ from uuid import UUID
 from src.firm.exposure import ZERO, find_mark, find_position
 from src.firm.risk_engine import evaluate_lifecycle, evaluate_trade
 from src.firm.snapshot import RiskSnapshot
-from src.firm.workspace_snapshot import WorkspaceSnapshot, normalize_ticker
+from src.firm.workspace_snapshot import OpenOrder, WorkspaceSnapshot, normalize_ticker
 from src.schemas.tickets import (
     LifecycleAction,
     LifecycleTicket,
@@ -214,11 +214,24 @@ def _conflict_veto(
                 f"opposite-side {ticker} activity is already in flight on the shared account"
             )
     for order in workspace.account.open_orders:
-        if normalize_ticker(order.ticker) == ticker and order.side == opposite:
-            return _veto(
-                f"opposite-side {ticker} activity is already working on the shared account"
-            )
+        if normalize_ticker(order.ticker) != ticker or order.side != opposite:
+            continue
+        if _is_protective_reduce(workspace, order):
+            continue
+        return _veto(f"opposite-side {ticker} activity is already working on the shared account")
     return None
+
+
+def _is_protective_reduce(workspace: WorkspaceSnapshot, order: OpenOrder) -> bool:
+    """A sell that does not exceed the workspace long is a protective exit, not a wash."""
+    if order.side != TradeSide.SELL:
+        return False
+    held = ZERO
+    ticker = normalize_ticker(order.ticker)
+    for position in workspace.positions:
+        if normalize_ticker(position.ticker) == ticker:
+            held += position.quantity
+    return held >= order.quantity
 
 
 def _reserved_buy_notional(

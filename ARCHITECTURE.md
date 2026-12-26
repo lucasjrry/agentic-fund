@@ -124,7 +124,7 @@ Pipeline order: **Research Analyst → AI PM → Risk Officer / RiskEngine → a
 - **Position Review Queue (Lifecycle):** Open positions belong to their owning agent/fund and carry a `ThesisJournal`. Scheduled reviews compare live price/news against the original entry thesis and emit `LifecycleTicket` actions: `HOLD` (silent log), `TRIM`, `ADD`, `ADJUST_STOP`, or `CLOSE`.
 - Every ticket includes a `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown so desks do not spam the blotter.
 
-Orchestration is a stateful pause/resume graph (LangGraph or an equivalent explicit state machine). Human approval is a checkpoint **before** `execute_order`.
+Orchestration is an explicit Python pause/resume state machine in `src/orchestration/`. Human approval is a checkpoint **before** `execute_order`. After approval or an autonomy auto-clear, orchestration maps the ticket onto `BrokerAdapter`, submits with `client_order_id`, and posts an append-only `FILL` when the paper order fills.
 
 ## 4. Configurable Autonomy Spectrum
 
@@ -133,17 +133,17 @@ Each `FundConfig` carries an `autonomy_tier`:
 | Tier | Behavior |
 | --- | --- |
 | `tier_1_full_approval` (default) | Every `TradeTicket` and `LifecycleTicket` pauses at the PM Blotter. Nothing executes without an explicit human click. |
-| `tier_2_guardrailed_auto` | Small/low-risk trades and routine `HOLD` / `ADJUST_STOP` actions auto-execute within pre-set deterministic caps. Large positions, new tickers, and limit edge cases escalate to the PM Blotter. |
+| `tier_2_guardrailed_auto` | Small/low-risk trades and routine `HOLD` / `ADJUST_STOP` actions auto-execute within pre-set deterministic caps. Large positions, new tickers, and limit edge cases escalate to the PM Blotter. V1 auto notional cap: `min(fund.max_notional_per_trade * 0.25, 2500)`. |
 | `tier_3_full_autonomy` | Once Analyst → AI PM → deterministic `RiskEngine` all pass, orders route straight to `execution/` and log to the ledger for post-trade review. |
 
-Autonomy never bypasses the RiskEngine, kill-switch, paper-only default, or append-only ledger.
+Autonomy never bypasses the RiskEngine, kill-switch, paper-only default, or append-only ledger. Fund and workspace risk re-run immediately before submit.
 
 Each desk also carries a `run_policy`:
 
 | Policy | Behavior |
 | --- | --- |
 | `session_only` | Runs only while the app/desk session is active; pauses on exit. |
-| `always_on` | Runs scheduled background cycles even when the UI is closed. |
+| `always_on` | May run callable pre-market and post-close cycles even when the UI is closed. A background daemon is still out of scope for S2-04. |
 
 On **Close Session / Exit**, the UI groups desks into *Stopping on exit* vs *Will keep running in background*, and the browser shows a `beforeunload` warning when any `session_only` desk is active.
 
@@ -184,7 +184,7 @@ Agent learning is three-layer with **no fine-tuning**:
 
 - Agents never hold broker credentials or call execution APIs. All orders go through `execution/BrokerAdapter`.
 - The `BrokerAdapter` protocol includes `account_id` / `user_id` for future multi-user OAuth / Broker API extensibility.
-- Every ticket must pass the deterministic `RiskEngine` before reaching the blotter or `execution/`.
+- Every ticket must pass the deterministic `RiskEngine` before reaching the blotter or `execution/`. Orchestration re-runs fund and workspace risk immediately before `execute_order`.
 - Never execute LLM-generated Python at runtime.
 - Paper-first: Alpaca Paper API default, `client_order_id` idempotency keys required, broker-side stop-loss/bracket orders supported, kill-switch enforced.
 - Workspace-level risk sits above fund-level `RiskEngine` when multiple virtual funds share one paper account.

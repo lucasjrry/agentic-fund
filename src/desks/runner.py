@@ -27,6 +27,18 @@ def run_desk_cycle(
     desk = store.get_agent(fund_id, owner_id, agent_id)
     if desk is None:
         raise ValueError(f"agent {agent_id} was not found")
+    from src.orchestration.session import desk_may_run
+
+    if not desk_may_run(store, desk):
+        outlook = store.get_market_outlook(fund_id, owner_id, agent_id)
+        if outlook is None:
+            raise ValueError("session is closed and no outlook is stored")
+        return DeskCycleResult(
+            memo=None,
+            outlook=outlook,
+            ticket=None,
+            skipped_reason="session closed",
+        )
     runner = (
         run_core_rebalancer if desk.holding_horizon == HoldingHorizon.CORE else run_equities_swing
     )

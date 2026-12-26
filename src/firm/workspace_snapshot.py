@@ -4,6 +4,7 @@ from uuid import UUID
 from pydantic import Field, field_validator
 
 from src.schemas.common import OwnerId, SchemaModel
+from src.schemas.portfolio import Position
 from src.schemas.tickets import LifecycleTicket, TradeSide, TradeTicket
 
 
@@ -51,6 +52,7 @@ class WorkspaceSnapshot(SchemaModel):
     account: AccountSnapshot
     trade_tickets: list[TradeTicket] = Field(default_factory=list)
     lifecycle_tickets: list[LifecycleTicket] = Field(default_factory=list)
+    positions: list[Position] = Field(default_factory=list)
     marks: dict[str, Decimal] = Field(default_factory=dict)
 
     @field_validator("marks")

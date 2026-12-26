@@ -109,6 +109,18 @@ CREATE TABLE IF NOT EXISTS market_outlooks (
     PRIMARY KEY (fund_id, agent_id)
 );
 
+CREATE TABLE IF NOT EXISTS workspace_sessions (
+    owner_id TEXT PRIMARY KEY,
+    is_open INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS orchestration_checkpoints (
+    ticket_id TEXT PRIMARY KEY,
+    fund_id TEXT NOT NULL,
+    owner_id TEXT NOT NULL,
+    payload TEXT NOT NULL
+);
+
 CREATE TRIGGER IF NOT EXISTS ledger_events_no_update
 BEFORE UPDATE ON ledger_events
 BEGIN
@@ -553,6 +565,77 @@ class SqliteStore:
         if row is None:
             return None
         return MarketOutlook.model_validate_json(row["payload"])
+
+    def set_session_open(self, owner_id: str, is_open: bool) -> bool:
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO workspace_sessions (owner_id, is_open)
+                VALUES (?, ?)
+                ON CONFLICT(owner_id) DO UPDATE SET is_open = excluded.is_open
+                """,
+                (owner_id, 1 if is_open else 0),
+            )
+        return is_open
+
+    def is_session_open(self, owner_id: str) -> bool:
+        row = self._conn.execute(
+            "SELECT is_open FROM workspace_sessions WHERE owner_id = ?",
+            (owner_id,),
+        ).fetchone()
+        if row is None:
+            return True
+        return bool(row["is_open"])
+
+    def save_checkpoint(self, checkpoint: object) -> object:
+        payload = checkpoint.model_dump(mode="json")  # type: ignore[attr-defined]
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO orchestration_checkpoints (ticket_id, fund_id, owner_id, payload)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(ticket_id) DO UPDATE SET
+                    fund_id = excluded.fund_id,
+                    owner_id = excluded.owner_id,
+                    payload = excluded.payload
+                """,
+                (
+                    str(payload["ticket_id"]),
+                    str(payload["fund_id"]),
+                    payload["owner_id"],
+                    json.dumps(payload),
+                ),
+            )
+        return checkpoint
+
+    def get_checkpoint(self, ticket_id: UUID, fund_id: UUID, owner_id: str):
+        from src.orchestration.models import TicketCheckpoint
+
+        self._require_fund_scope(fund_id, owner_id)
+        row = self._conn.execute(
+            """
+            SELECT payload FROM orchestration_checkpoints
+            WHERE ticket_id = ? AND fund_id = ? AND owner_id = ?
+            """,
+            (str(ticket_id), str(fund_id), owner_id),
+        ).fetchone()
+        if row is None:
+            return None
+        return TicketCheckpoint.model_validate_json(row["payload"])
+
+    def list_checkpoints(self, fund_id: UUID, owner_id: str):
+        from src.orchestration.models import TicketCheckpoint
+
+        self._require_fund_scope(fund_id, owner_id)
+        rows = self._conn.execute(
+            """
+            SELECT payload FROM orchestration_checkpoints
+            WHERE fund_id = ? AND owner_id = ?
+            ORDER BY ticket_id
+            """,
+            (str(fund_id), owner_id),
+        ).fetchall()
+        return [TicketCheckpoint.model_validate_json(row["payload"]) for row in rows]
 
     def _insert_ledger_event(self, event: LedgerEvent) -> None:
         try:
