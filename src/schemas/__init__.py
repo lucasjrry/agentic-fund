@@ -1,7 +1,7 @@
 """Shared Pydantic v2 contracts."""
 
 from src.schemas.common import V1_OWNER_ID
-from src.schemas.desk import AgentDeskConfig, AgentRole, HoldingHorizon
+from src.schemas.desk import AgentDeskConfig, AgentRole, HoldingHorizon, RunPolicy
 from src.schemas.fund import AutonomyTier, FundConfig, PMMode
 from src.schemas.ledger import LedgerEvent, LedgerEventType
 from src.schemas.outlook import MarketOutlook, TapeState
@@ -49,6 +49,7 @@ __all__ = [
     "ResearchMemo",
     "RiskCheckResult",
     "RiskDecision",
+    "RunPolicy",
     "ThesisJournal",
     "TapeState",
     "TicketStatus",

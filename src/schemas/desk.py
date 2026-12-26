@@ -19,6 +19,11 @@ class HoldingHorizon(StrEnum):
     CORE = "core"
 
 
+class RunPolicy(StrEnum):
+    SESSION_ONLY = "session_only"
+    ALWAYS_ON = "always_on"
+
+
 class AgentDeskConfig(SchemaModel):
     agent_id: UUID = Field(default_factory=new_id)
     fund_id: UUID
@@ -31,3 +36,4 @@ class AgentDeskConfig(SchemaModel):
     risk_appetite: int = Field(ge=1, le=5)
     sub_book_budget_pct: Decimal = Field(gt=0, le=100)
     mandate: str = Field(min_length=1)
+    run_policy: RunPolicy = RunPolicy.SESSION_ONLY

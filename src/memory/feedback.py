@@ -49,6 +49,11 @@ def record_pm_action(
     action: PMAction,
     note: str | None = None,
     resized_quantity: Decimal | None = None,
+    broker: object | None = None,
+    account_id: str | None = None,
+    user_id: str | None = None,
+    marks: dict[str, Decimal] | None = None,
+    daily_pnl_pct: Decimal = Decimal("0"),
 ) -> tuple[PMFeedback, TradeTicket | LifecycleTicket]:
     ticket = _load_ticket(store, fund_id, owner_id, ticket_id)
     if ticket.status != TicketStatus.PENDING_PM:
@@ -78,6 +83,20 @@ def record_pm_action(
         store.save_trade_ticket(updated)
     else:
         store.save_lifecycle_ticket(updated)
+    if broker is not None and updated.status.value == "approved":
+        from src.orchestration.execute import execute_approved_ticket
+
+        if account_id is None or user_id is None or marks is None:
+            raise StoreError("execute after PM approval requires account_id, user_id, and marks")
+        updated = execute_approved_ticket(
+            store,
+            broker,
+            updated,
+            account_id=account_id,
+            user_id=user_id,
+            marks=marks,
+            daily_pnl_pct=daily_pnl_pct,
+        )
     return feedback, updated
 
 

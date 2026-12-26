@@ -1,7 +1,7 @@
 # Project Status — `agentic-fund`
 
 **Phase:** V1 Foundation — Execution, Starter Agents, Learning & Autonomy
-**Current Ticket:** `S2-04` (autonomy router, `run_policy`, and `execute_order` checkpoint)
+**Current Ticket:** `S2-05` (append-only market-data archive beside the TTL cache)
 **Execution Mode:** Paper Trading (Mock / Alpaca Paper — no live keys)
 **Product Model:** Multi-Fund, Multi-Agent OS (V1 single user, `owner_id` defaulted; `fund_id` on every object)
 
@@ -11,7 +11,7 @@
 - [x] **S2-01:** `BrokerAdapter` protocol (`account_id` for future multi-user support) + mock/Alpaca Paper adapter (`src/execution/alpaca_adapter.py`) with `client_order_id` idempotency and broker-side stop-loss/bracket orders.
 - [x] **S2-02:** Base `research_analyst` → `portfolio_manager` → `risk_officer` pipeline (`src/desks/base.py`) with structured Bull/Bear debate. V1 desks only: `core_rebalancer` (drift + inverse-vol) and `equities_swing` (tool-grounded news/bars pitches + `HOLD` / `TRIM` / `ADD` / `ADJUST_STOP` / `CLOSE`). Every ticket carries `decision_trace` (`Data Pulled` → `Bull Case` → `Bear Case` → `AI PM Synthesis` → `Risk Officer Check` → `PM Action`) and a `dedup_key` / cooldown.
 - [x] **S2-03:** Basic closed-loop memory V1 (no fine-tuning). Give desks memory scoped to `(fund_id, agent_id)` so later Analyst (Bull/Bear) and AI PM runs retrieve past human PM actions and closed-trade outcomes as context. Write path: persist `PMFeedback` on approve/reject/resize and record closed-trade outcomes in `ThesisJournal` scoped by `fund_id`, `agent_id`, and `ticker`. Read path (`src/memory/feedback.py`): simple SQLite retrieval of recent feedback and closed-trade notes for `(fund_id, agent_id)`. Format retrieved lessons into a compact **"Past Lessons & PM Preferences"** block for both Analyst and AI PM prompts, and log injected lesson IDs in `decision_trace`. Archetype tools stay hard-coded; mandate and sliders stay user-tuned.
-- [ ] **S2-04:** Autonomy router and pause/resume checkpointing for `tier_1_full_approval` (default), `tier_2_guardrailed_auto`, and `tier_3_full_autonomy`, plus per-desk `run_policy` (`session_only` | `always_on`) with scheduled background cycles (pre-market briefing, post-close `LifecycleReview`). Human approval remains a checkpoint before `execute_order`.
+- [x] **S2-04:** Autonomy router and pause/resume checkpointing for `tier_1_full_approval` (default), `tier_2_guardrailed_auto`, and `tier_3_full_autonomy`, plus per-desk `run_policy` (`session_only` | `always_on`) with scheduled background cycles (pre-market briefing, post-close `LifecycleReview`). Human approval remains a checkpoint before `execute_order`.
 - [ ] **S2-05:** Market-data retention archive in `src/data/`. Keep the existing DuckDB/Parquet TTL cache for live fetches. Add a separate append-only local history, scoped by `owner_id`, that merges daily bars by ticker/timeframe/timestamp and persists news and earnings as they are fetched. Desks and the `research_analyst` should be able to look back beyond vendor windows (especially Finnhub free earnings/news) for grounded trade choices. Do not treat the TTL cache as the archive. V1 retains the traded/watchlist universe; full-market 1-minute or tick history stays out of scope.
 - [ ] **S2-06:** Structured memory mechanics (no fine-tuning), separate from the S2-03 V1 loop. Contrastive episodic memory: store wins as positive exemplars (approved tickets that closed profitably) and losses as negative exemplars (rejected/resized tickets or losing closed trades with reason/failure mode), and return a balanced slice on retrieval. Human preference distillation: add structured `(ticker, action, tag, reason)` metadata on `PMFeedback` and consolidate recurring rejection reasons into a concise per-desk **"PM Style Card"** (5–10 bullet preferences). Grounded reflection: on trade close, store a 1–2 sentence lesson anchored to the original `ThesisJournal` entry (entry thesis, invalidation, target vs realized P&L/outcome) with provenance (`ticket_id`, `ticker`, timestamp, outcome tag). Admission control and staleness decay: upgrade `src/memory/feedback.py` ranking to prefer exact `ticker` matches, then recent `reject`/`resize` feedback and closed-trade lessons; cap injected items (for example 5–8) and apply recency weighting so stale notes do not drown out live market data. Future `pgvector` semantic retrieval stays deferred to Phase 2+.
 
@@ -38,10 +38,11 @@
 - Role (`research_analyst` → `portfolio_manager` → `risk_officer`) is separate from Specialty (product type, strategy style, horizon, risk tier 1–5, sub-book budget %, free-text mandate). V1 ships only `core_rebalancer` and `equities_swing`.
 - Current data supports US-listed equities and ETFs. V1 desks should propose `swing` (`equities_swing`) and `core` (`core_rebalancer`) trades. `tactical`/intraday is a poor fit until a later data upgrade. Details live in `ARCHITECTURE.md` §2.2.
 - High-level market state (`MarketOutlook`: tape, sector/industry tilts, watchlist) is owned by the `research_analyst`. Valuation claims need fundamentals. Details live in `ARCHITECTURE.md` §2.3–2.4.
-- S2-02 reasoning uses a `Reasoner` protocol and deterministic `FakeReasoner`. Live LLM vendors stay deferred. Tickets stop at `pending_pm` after fund and workspace risk.
+- S2-02 reasoning uses a `Reasoner` protocol and deterministic `FakeReasoner`. Live LLM vendors stay deferred. After fund and workspace risk, the S2-04 autonomy router decides `pending_pm` vs auto-approve.
 - Learning is three-layer with no fine-tuning: hard-coded archetype tools/math, user-tuned mandate/sliders, closed-loop `PMFeedback` + `ThesisJournal` memory.
 - S2-03 retrieval is deterministic SQLite ranking scoped by `fund_id` / `agent_id`. Lessons are context only; a prior `REJECT` does not auto-veto a later ticket.
-- Default autonomy is `tier_1_full_approval`. Per-desk `run_policy` is `session_only` or `always_on`.
+- Default autonomy is `tier_1_full_approval`. Per-desk `run_policy` is `session_only` or `always_on`. S2-04 scheduling is callable-only: `run_pre_market_cycle()` and `run_post_close_cycle()`. No background daemon yet.
+- S2-04 tier-2 auto notional cap is `min(fund.max_notional_per_trade * 0.25, 2500)`. New tickers, larger notionals, and other limit-edge cases escalate to the blotter.
 - `pm_mode` is presentation-only over identical schemas.
 - FILL events carry `agent_id` and `side`; positions are derived on read, with no positions table.
 - TWR and unrealized P&L use caller-supplied marks.
@@ -59,7 +60,7 @@
 - Fund-level `evaluate_trade` / `evaluate_lifecycle` stay unchanged. Callers that share the paper account should use `evaluate_trade_workspace` / `evaluate_lifecycle_workspace`.
 - The wrapper runs the fund gate first. A fund `Veto` short-circuits. A fund `Resize` is re-checked at the resized quantity, and the tighter workspace result wins.
 - `HOLD` and `ADJUST_STOP` skip conflict and buying-power math after the fund check; they still verify workspace identity.
-- Opposite-side conflicts and buying-power reservations include in-flight trade tickets, lifecycle `ADD` / `TRIM` / `CLOSE`, and supplied open orders. The ticket under evaluation is excluded by `ticket_id`.
+- Opposite-side conflicts and buying-power reservations include in-flight trade tickets, lifecycle `ADD` / `TRIM` / `CLOSE`, and supplied open orders. The ticket under evaluation is excluded by `ticket_id`. A sell open order that does not exceed the workspace long is treated as a protective exit.
 - Account snapshots are caller-supplied. S1-04 does not call `BrokerAdapter`. Callers must not list the same reservation as both a ticket and an open order.
 - `build_workspace_snapshot()` collects tickets across every fund for an `owner_id`. `SqliteStore.list_lifecycle_tickets()` was added for that assembly.
 - Tests stay offline and use a mock account snapshot.
@@ -79,25 +80,36 @@
 - `FakeReasoner` writes narrative only. Numeric claims must match tool citations or deterministic desk math.
 - Tickets now require `decision_trace` and `dedup_key`. A matching key inside the 24-hour cooldown is skipped.
 - `MarketOutlook` is persisted per `fund_id` / `agent_id`. Outlook proxies are `SPY`, `QQQ`, `IWM`, and sector ETFs. No valuation ratios.
-- After workspace risk, approved or resized tickets stop at `pending_pm`. Vetoes are stored as `rejected`. S2-02 does not call `BrokerAdapter` or write `FILL` events.
+- After workspace risk, the autonomy router may leave a ticket at `pending_pm` or mark it `approved`. Vetoes are stored as `rejected`. Desks still do not call `BrokerAdapter` or write `FILL` events.
 - `equities_swing` earnings lookback is 31 days. Vendor calls stay fail-fast.
 - Tests stay offline with mock market data, the fake reasoner, and a supplied account snapshot.
 
 ## S2-03 Implementation Notes
-- `record_pm_action()` persists `PMFeedback` and moves a `pending_pm` ticket to `approved`, `rejected`, or `snoozed`. It does not execute or write `FILL` events.
+- `record_pm_action()` persists `PMFeedback` and moves a `pending_pm` ticket to `approved`, `rejected`, or `snoozed`. When the caller supplies a `BrokerAdapter`, account identity, and marks, approval resumes into `execute_order`.
 - Live `ThesisJournal` rows stay the current thesis. Closed outcomes append to `closed_trade_reviews` so a later re-entry on the same ticker does not erase the lesson.
 - `retrieve_lessons()` ranks same-ticker notes first, then recent rejects, resizes, and closed losses. Retrieval never crosses `fund_id` or `agent_id`.
 - Desk research cites `feedback_memory` and `FakeReasoner` may quote retrieved lessons. Numeric claims still have to match citations.
 - Tests stay offline and cover PM reject/resize, append-only closed reviews, scoped ranking, and a later desk cycle that cites prior feedback.
 
+## S2-04 Implementation Notes
+- Orchestration is an explicit Python state machine in `src/orchestration/`. There is no LangGraph dependency.
+- `AgentDeskConfig.run_policy` defaults to `session_only`. `start_session()` / `end_session()` persist workspace session state. A missing session row is treated as open. `always_on` desks may still run callable cycles after `end_session()`.
+- Default `tier_1_full_approval` leaves risk-passed tickets at `pending_pm`. `resume_ticket()` and `record_pm_action()` can continue into execute after approve/resize when the caller supplies the broker.
+- Tier 2 auto-executes only held-ticker actions inside `min(fund.max_notional_per_trade * 0.25, 2500)`, plus routine `HOLD` / `ADJUST_STOP`. New tickers escalate.
+- Tier 3 marks risk-passed tickets `approved` and may execute immediately. Kill-switch and a fresh fund/workspace risk pass still apply before submit.
+- `execute_approved_ticket()` maps tickets onto `BrokerAdapter` with `client_order_id` derived from `ticket_id`. Filled orders append an idempotent `FILL`. Working orders stay `approved` until `sync_fills()`.
+- Trade entries submit as limit orders with stop/take-profit brackets. `HOLD` writes no broker order. `ADJUST_STOP` calls `replace_stop()` when a working stop exists.
+- A sell open order that does not exceed the workspace long is treated as a protective exit, so a later `ADD` is not vetoed by its own bracket stop.
+- Scheduling is callable-only. There is no background daemon, FastAPI blotter, or UI exit modal in this ticket.
+- Tests stay offline with `MockBrokerAdapter` and mock market data.
+
 ## Next Steps
-1. **S2-04:** Add autonomy routing and per-desk `run_policy`, with pause/resume before `execute_order`. Map human-approved tickets onto `BrokerAdapter` without giving agents broker keys.
-2. **S2-05:** Add an append-only market-data archive beside the TTL cache so bars, news, and earnings remain available after vendor lookback windows expire.
-3. **S2-06:** Add structured memory mechanics on top of the S2-03 V1 loop: contrastive episodes, PM Style Cards, grounded close reflections, and admission/staleness control. Keep `pgvector` retrieval deferred.
-4. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
-5. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
-6. Workspace buying-power checks can now read `BrokerAdapter.get_account_snapshot()` instead of a hand-built account snapshot.
-7. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`.
+1. **S2-05:** Add an append-only market-data archive beside the TTL cache so bars, news, and earnings remain available after vendor lookback windows expire.
+2. **S2-06:** Add structured memory mechanics on top of the S2-03 V1 loop: contrastive episodes, PM Style Cards, grounded close reflections, and admission/staleness control. Keep `pgvector` retrieval deferred.
+3. **S3-01 → S3-03:** Expose the Fund OS through FastAPI, then the five UI views, exit confirmation, and `pm_mode`.
+4. Wire `snapshot_marks()` into risk/TWR callers when desks or the API need live marks.
+5. Workspace buying-power checks can now read `BrokerAdapter.get_account_snapshot()` instead of a hand-built account snapshot.
+6. Keep `MarketOutlook`, sector/industry views, watchlists, and any fundamentals adapter inside the `research_analyst`.
 
 ## Open Questions
 - **Mark source for TWR and risk:** Prefer IEX snapshot last trade, delayed SIP daily close, or let the caller choose per use case?
