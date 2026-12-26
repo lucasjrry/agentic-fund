@@ -1,6 +1,7 @@
 """Market data providers, cache, and mark helpers."""
 
 from src.data.alpaca_provider import AlpacaMarketDataProvider, bars_feed_for_end
+from src.data.archive import MarketDataArchive
 from src.data.cache import CachedMarketDataProvider, MarketDataCache, snapshot_marks
 from src.data.composite import CompositeMarketDataProvider
 from src.data.config import MarketDataSettings, load_market_data_settings
@@ -24,6 +25,7 @@ __all__ = [
     "CompositeMarketDataProvider",
     "EarningsEvent",
     "FinnhubMarketDataProvider",
+    "MarketDataArchive",
     "MarketDataCache",
     "MarketDataCacheError",
     "MarketDataConfigError",

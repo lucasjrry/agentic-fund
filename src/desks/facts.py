@@ -9,9 +9,9 @@ from src.schemas.outlook import TapeState
 from src.schemas.research import ToolCitation
 
 OUTLOOK_PROXIES = ("SPY", "QQQ", "IWM", "XLK", "XLF", "XLE", "XLV", "XLI")
-BAR_LOOKBACK = timedelta(days=40)
-NEWS_LOOKBACK = timedelta(days=7)
-EARNINGS_LOOKBACK = timedelta(days=31)
+BAR_LOOKBACK = timedelta(days=365)
+NEWS_LOOKBACK = timedelta(days=90)
+EARNINGS_LOOKBACK = timedelta(days=365)
 
 
 def pull_research_facts(

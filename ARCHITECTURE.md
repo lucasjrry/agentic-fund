@@ -58,7 +58,7 @@ Agents never guess prices or news. A swappable `MarketDataProvider` in `src/data
 - **Alpaca Basic (Free):** historical OHLCV bars and IEX real-time snapshots (SIP is 15-min delayed).
 - **Finnhub (Free):** company news and earnings dates.
 - Local **DuckDB / Parquet cache** with staleness checks so multiple agents do not redundantly hit external APIs on the same cycle. This cache is a freshness layer: expired keys are refetched and overwritten.
-- Planned **append-only retention archive** (`S2-05`): persist daily bars, news, and earnings locally so desks can look back after vendor windows expire, especially Finnhub free earnings and news. Keep the TTL cache for live fetches. V1 retains the traded/watchlist universe; full-market 1-minute or tick history stays out of scope.
+- **Append-only retention archive** (`src/data/archive.py`): persist daily bars, news, and earnings locally so desks can look back after vendor windows expire, especially Finnhub free earnings and news. The TTL cache stays the live-fetch layer. Retention is indefinite for fetched names. V1 retains the traded/watchlist universe; snapshots and intraday bars stay cache-only.
 
 Paid upgrades (Alpaca Algo Trader Plus, real-time SIP, OPRA) stay out of V1.
 

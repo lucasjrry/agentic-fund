@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from src.data.alpaca_provider import AlpacaMarketDataProvider
+from src.data.archive import MarketDataArchive
 from src.data.cache import CachedMarketDataProvider, MarketDataCache
 from src.data.composite import CompositeMarketDataProvider
 from src.data.config import MarketDataSettings, load_market_data_settings
@@ -11,10 +14,12 @@ def build_cached_provider(
     settings: MarketDataSettings | None = None,
     *,
     cache: MarketDataCache | None = None,
+    archive: MarketDataArchive | None = None,
 ) -> CachedMarketDataProvider:
     resolved = settings or load_market_data_settings()
     market_cache = cache or MarketDataCache(resolved.cache_dir, resolved.owner_id)
-    return CachedMarketDataProvider(inner, market_cache)
+    market_archive = archive or MarketDataArchive(resolved.cache_dir / "archive", resolved.owner_id)
+    return CachedMarketDataProvider(inner, market_cache, archive=market_archive)
 
 
 def live_market_data_from_env(
@@ -35,4 +40,9 @@ def mock_market_data(
     owner_id: str = "local-operator",
 ) -> CachedMarketDataProvider:
     inner = provider or MockMarketDataProvider()
-    return CachedMarketDataProvider(inner, MarketDataCache(cache_dir, owner_id))
+    cache_path = Path(cache_dir)
+    return CachedMarketDataProvider(
+        inner,
+        MarketDataCache(cache_path, owner_id),
+        archive=MarketDataArchive(cache_path / "archive", owner_id),
+    )
